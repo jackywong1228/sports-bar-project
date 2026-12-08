@@ -30,6 +30,7 @@
     "pages/invite/invite",
     "pages/invite/accept",
     "pages/coupons/coupons",
+    "pages/campaign/campaign",
     "pages/coupon-use/coupon-use",
     "pages/my-qrcode/my-qrcode",
     "pages/settings/settings",

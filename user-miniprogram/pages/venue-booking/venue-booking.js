@@ -38,6 +38,10 @@ Page({
     memberLevel: 'S',
     permissionReason: '',
     freeUsageInfo: null,  // SSS免费时长信息
+    // 开业免单券预约权限
+    couponRequired: false,
+    couponTemplateIds: [],
+    permissionCoupons: [],
     // 支付相关
     showPayModal: false,
     selectedPayType: 'coin',
@@ -97,7 +101,7 @@ Page({
     }
   },
 
-  // 检查会员预约权限（三级会员制）
+  // 检查会员预约权限（三级会员制 + 开业免单券）
   async checkMemberPermission() {
     const legacyMap = { GUEST: 'S', TRIAL: 'S', MEMBER: 'SS' }
 
@@ -111,30 +115,136 @@ Page({
         const levelCode = data.level_code || app.globalData.memberLevel || 'S'
         const mappedLevel = legacyMap[levelCode] || levelCode
         const isMember = (mappedLevel === 'SS' || mappedLevel === 'SSS')
+        const couponRequired = data.coupon_required === true
+        const permissionCoupons = Array.isArray(data.available_coupons) ? data.available_coupons : []
+        const couponTemplateIds = (Array.isArray(data.coupon_template_ids) ? data.coupon_template_ids : [])
+          .map(id => Number(id))
+          .filter(id => id > 0)
+        const requiredCoupons = couponRequired
+          ? this.getRequiredCoupons(permissionCoupons, couponTemplateIds)
+          : []
 
         this.setData({
           canBook: data.can_book !== false,
           isMember: isMember,
           memberLevel: mappedLevel,
           permissionReason: data.reason || '',
-          freeUsageInfo: data.free_usage_info || null
+          freeUsageInfo: data.free_usage_info || null,
+          couponRequired,
+          couponTemplateIds,
+          permissionCoupons,
+          availableCoupons: requiredCoupons,
+          selectedCouponIndex: requiredCoupons.length > 0 ? 0 : -1,
+          couponDiscount: 0
         })
 
+        if (couponRequired) {
+          this.applyCouponBookingRange(data.booking_range)
+        }
+
         if (!data.can_book) {
-          this.showBookingTip(mappedLevel, data.reason)
+          if (couponRequired) {
+            this.showCouponRequiredTip(data.reason)
+          } else {
+            this.showBookingTip(mappedLevel, data.reason)
+          }
         }
       }
     } catch (err) {
       console.error('检查预约权限失败:', err)
+      const couponRequired = this.data.couponRequired
       this.setData({
-        canBook: app.checkCanBook(),
+        canBook: couponRequired ? this.data.canBook : app.checkCanBook(),
         isMember: app.globalData.isMember,
         memberLevel: app.globalData.memberLevel
       })
-      if (!app.globalData.isMember) {
+      if (!couponRequired && !app.globalData.isMember) {
         this.showBookingTip(app.globalData.memberLevel, '')
       }
     }
+  },
+
+  // 有模板ID时优先精确匹配；旧响应未返回券模板ID时，沿用权限接口已筛选的列表
+  getRequiredCoupons(coupons, templateIds = this.data.couponTemplateIds) {
+    const list = Array.isArray(coupons) ? coupons : []
+    if (!templateIds || templateIds.length === 0) return list
+
+    const withTemplateId = list.filter(c => c.template_id !== undefined && c.template_id !== null)
+    if (withTemplateId.length === 0) return list
+
+    return withTemplateId.filter(c => templateIds.indexOf(Number(c.template_id)) > -1)
+  },
+
+  // S级持开业券时，可约日期严格使用权限接口返回的 booking_range（通常仅当天）
+  applyCouponBookingRange(range) {
+    if (!range || !range.min_date || !range.max_date) return
+
+    const parseDate = (value) => {
+      const parts = String(value).split('-').map(Number)
+      if (parts.length !== 3 || parts.some(part => !part)) return null
+      return new Date(parts[0], parts[1] - 1, parts[2])
+    }
+    const start = parseDate(range.min_date)
+    const end = parseDate(range.max_date)
+    if (!start || !end || start > end) return
+
+    const dates = []
+    const weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+    const todayText = util.formatDate(new Date(), 'YYYY-MM-DD')
+    const cursor = new Date(start.getTime())
+    while (cursor <= end && dates.length < 31) {
+      const dateText = util.formatDate(cursor, 'YYYY-MM-DD')
+      dates.push({
+        date: dateText,
+        day: cursor.getDate(),
+        weekDay: dateText === todayText ? '今天' : weekDays[cursor.getDay()]
+      })
+      cursor.setDate(cursor.getDate() + 1)
+    }
+    if (dates.length === 0) return
+
+    const selectedDate = dates.some(item => item.date === this.data.selectedDate)
+      ? this.data.selectedDate
+      : dates[0].date
+    const dateChanged = selectedDate !== this.data.selectedDate
+    const updates = { dates, selectedDate }
+    if (dateChanged) {
+      Object.assign(updates, {
+        selectedSlots: [],
+        selectedVenueId: null,
+        selectedVenueName: '',
+        selectedVenuePrice: 0
+      })
+    }
+    this.setData(updates)
+
+    if (dateChanged && this.data.currentTypeId) {
+      this.loadCalendarData()
+    }
+  },
+
+  showCouponRequiredTip(reason) {
+    const defaultContent = '本活动订单需使用1小时场地免单券，请先回开业活动页领券。'
+    // 即使后端沿用旧的S级 reason，也不能在活动订单中再弹出开通会员引导
+    const content = reason && !/开通|升级会员|SS会员|SSS会员/.test(reason) ? reason : defaultContent
+    wx.showModal({
+      title: '预约提示',
+      content,
+      confirmText: '去领券',
+      cancelText: '知道了',
+      success: (res) => {
+        if (res.confirm) this.goToCampaign()
+      }
+    })
+  },
+
+  goToCampaign() {
+    const templateId = this.data.couponTemplateIds[0]
+    if (!templateId) {
+      wx.showToast({ title: '请先回开业活动页领取免单券', icon: 'none' })
+      return
+    }
+    wx.navigateTo({ url: `/pages/campaign/campaign?id=${templateId}` })
   },
 
   // 显示预约权限提示（根据等级差异化）
@@ -266,6 +376,8 @@ Page({
       selectedVenuePrice: 0
     })
     this.loadCalendarData()
+    // 活动券可能按场馆类型限定适用范围，切换类型后重新获取权限与可用券
+    this.checkMemberPermission()
   },
 
   // 选择日期
@@ -379,7 +491,11 @@ Page({
     }
 
     if (!this.data.canBook) {
-      this.showBookingTip(this.data.memberLevel, this.data.permissionReason)
+      if (this.data.couponRequired) {
+        this.showCouponRequiredTip(this.data.permissionReason)
+      } else {
+        this.showBookingTip(this.data.memberLevel, this.data.permissionReason)
+      }
       return
     }
 
@@ -391,10 +507,14 @@ Page({
     const freeInfo = this.data.freeUsageInfo
     const bookedMinutes = this.data.selectedSlots.length * 60
     const isSSS = this.data.memberLevel === 'SSS'
-    const freeMinutes = (isSSS && freeInfo && freeInfo.remaining_free_minutes) || 0
+    const freeMinutes = Math.min(
+      (isSSS && freeInfo && freeInfo.remaining_free_minutes) || 0,
+      bookedMinutes
+    )
     const isFullyFree = freeMinutes >= bookedMinutes
 
-    if (estimatedPrice <= 0 || isFullyFree) {
+    // 活动订单即使场地标价免费，也必须进入用券流程，不能绕过 coupon_id
+    if (!this.data.couponRequired && (estimatedPrice <= 0 || isFullyFree)) {
       this.doSubmit('coin')
       return
     }
@@ -406,6 +526,30 @@ Page({
       const paidMinutes = bookedMinutes - freeMinutes
       actualEstimated = Math.round(estimatedPrice * (paidMinutes / bookedMinutes) * 100) / 100
       freeDeductTip = `已抵扣 SSS 免费时长 ${freeMinutes} 分钟，应付为超出部分`
+    }
+
+    if (this.data.couponRequired) {
+      const requiredCoupons = this.getRequiredCoupons(this.data.permissionCoupons)
+      if (requiredCoupons.length === 0) {
+        this.setData({ availableCoupons: [], selectedCouponIndex: -1 })
+        this.showCouponRequiredTip('暂无可用开业免单券，请先回活动页领券。')
+        return
+      }
+
+      this.setData({
+        estimatedPrice: actualEstimated,
+        actualPrice: actualEstimated,
+        freeDeductTip,
+        selectedPayType: 'coin',
+        availableCoupons: requiredCoupons,
+        selectedCouponIndex: 0,
+        couponDiscount: 0,
+        showPayModal: true
+      }, () => {
+        // 第一张可用券自动选中，沿用现有 hour_free 比例抵扣逻辑计算补差金额
+        this.applyCouponAtIndex(0)
+      })
+      return
     }
 
     // 加载优惠券并弹出支付弹窗
@@ -463,47 +607,64 @@ Page({
   // 选择/取消优惠券
   selectCoupon(e) {
     const index = e.currentTarget.dataset.index
-    const { availableCoupons, selectedCouponIndex, estimatedPrice, selectedSlots } = this.data
+    const { availableCoupons, selectedCouponIndex, estimatedPrice } = this.data
 
     if (index === selectedCouponIndex) {
-      // 取消选中 → 恢复默认金币支付
+      if (this.data.couponRequired) {
+        wx.showToast({ title: '本券订单需使用免单券', icon: 'none' })
+        return
+      }
+      // 普通订单可取消选中 → 恢复默认金币支付
       this.setData({
         selectedCouponIndex: -1,
         couponDiscount: 0,
         actualPrice: estimatedPrice,
         selectedPayType: 'coin'
       })
-    } else {
-      const coupon = availableCoupons[index]
-      let discount = 0
-      const bookedHours = selectedSlots.length || 1
-      if (coupon.type === 'cash') {
-        discount = Math.min(coupon.discount_value || 0, estimatedPrice)
-      } else if (coupon.type === 'gift') {
-        discount = estimatedPrice
-      } else if (coupon.type === 'hour_free') {
-        // 时长券：与后端逻辑一致，按预约时长比例抵扣
-        const freeHours = parseFloat(coupon.discount_value || 0)
-        if (bookedHours <= freeHours) {
-          discount = estimatedPrice
-        } else {
-          discount = Math.round(estimatedPrice * (freeHours / bookedHours) * 100) / 100
-        }
-      }
-      const newActual = Math.max(0, estimatedPrice - discount)
-      this.setData({
-        selectedCouponIndex: index,
-        couponDiscount: discount,
-        actualPrice: newActual,
-        // 优惠券覆盖全价时清除支付方式选中；否则保持当前或默认金币
-        selectedPayType: newActual === 0 ? '' : (this.data.selectedPayType || 'coin')
-      })
+      return
     }
+
+    if (!availableCoupons[index]) return
+    this.applyCouponAtIndex(index)
+  },
+
+  // 计算券抵扣；保留现有 hour_free 按预约时长比例抵扣的口径
+  applyCouponAtIndex(index) {
+    const { availableCoupons, estimatedPrice, selectedSlots } = this.data
+    const coupon = availableCoupons[index]
+    if (!coupon) return
+
+    let discount = 0
+    const bookedHours = selectedSlots.length || 1
+    if (coupon.type === 'cash') {
+      discount = Math.min(coupon.discount_value || 0, estimatedPrice)
+    } else if (coupon.type === 'gift') {
+      discount = estimatedPrice
+    } else if (coupon.type === 'hour_free') {
+      const freeHours = parseFloat(coupon.discount_value || 0)
+      if (bookedHours <= freeHours) {
+        discount = estimatedPrice
+      } else {
+        discount = Math.round(estimatedPrice * (freeHours / bookedHours) * 100) / 100
+      }
+    }
+    const newActual = Math.max(0, estimatedPrice - discount)
+    this.setData({
+      selectedCouponIndex: index,
+      couponDiscount: discount,
+      actualPrice: newActual,
+      // 优惠券覆盖全价时清除支付方式选中；否则保持当前或默认金币
+      selectedPayType: newActual === 0 ? '' : (this.data.selectedPayType || 'coin')
+    })
   },
 
   // 确认支付方式后提交
   confirmPay() {
-    const { actualPrice, selectedPayType } = this.data
+    const { actualPrice, selectedPayType, couponRequired, availableCoupons, selectedCouponIndex } = this.data
+    if (couponRequired && !availableCoupons[selectedCouponIndex]) {
+      wx.showToast({ title: '本券订单需使用免单券', icon: 'none' })
+      return
+    }
     // 需付款但未选支付方式 → 拦截
     if (actualPrice > 0 && !selectedPayType) {
       wx.showToast({ title: '请选择支付方式', icon: 'none' })
@@ -517,6 +678,12 @@ Page({
   // 实际提交预约
   async doSubmit(payType) {
     if (this.data.submitting) return
+    const { availableCoupons, selectedCouponIndex } = this.data
+    const selectedCoupon = selectedCouponIndex >= 0 ? availableCoupons[selectedCouponIndex] : null
+    if (this.data.couponRequired && !selectedCoupon) {
+      wx.showToast({ title: '本券订单需使用免单券', icon: 'none' })
+      return
+    }
     this.setData({ submitting: true })
 
     try {
@@ -525,8 +692,7 @@ Page({
       const endHour = slots[slots.length - 1].hour + 1
 
       // 获取选中的优惠券ID
-      const { availableCoupons, selectedCouponIndex } = this.data
-      const couponId = selectedCouponIndex >= 0 ? availableCoupons[selectedCouponIndex].id : null
+      const couponId = selectedCoupon ? selectedCoupon.id : null
 
       const res = await app.request({
         url: '/member/reservations',
@@ -624,6 +790,8 @@ Page({
       selectedVenuePrice: 0
     })
     this.loadCoinBalance()
+    // 券核销后重新拉取权限，避免继续使用已消耗的免单券
+    this.checkMemberPermission()
     setTimeout(() => {
       this.loadCalendarData()
     }, 1000)

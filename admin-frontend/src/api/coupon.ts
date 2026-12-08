@@ -1,5 +1,46 @@
 import request from '@/utils/request'
 
+export interface CouponTemplateStats {
+  template_id: number
+  name: string
+  total_count: number
+  issued_count: number
+  used_count: number
+  locked_count: number
+  unused_count: number
+  expired_count: number
+  usage_rate: number
+  claim_enabled: boolean
+}
+
+export type CouponClaimStatus = 'unused' | 'used' | 'locked'
+
+export interface CouponTemplateClaim {
+  coupon_id: number
+  member_id: number
+  member_nickname: string
+  member_phone: string
+  status: CouponClaimStatus
+  expired: boolean
+  claim_time: string
+  start_time: string
+  end_time: string
+  use_time: string | null
+  order_id: number | null
+}
+
+export interface CouponTemplateClaimsData {
+  items: CouponTemplateClaim[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface CouponTemplateClaimsParams {
+  page: number
+  page_size: number
+}
+
 // 优惠券模板列表
 export function getCouponTemplates(params?: any) {
   return request.get('/coupons/templates', { params })
@@ -48,6 +89,16 @@ export function getMemberCoupons(params?: any) {
 // 优惠券统计
 export function getCouponStats(params?: any) {
   return request.get('/coupons/stats', { params })
+}
+
+// 优惠券模板领取统计
+export function getTemplateStats(id: number) {
+  return request.get(`/coupons/templates/${id}/stats`)
+}
+
+// 优惠券模板领取明细
+export function getTemplateClaims(id: number, params: CouponTemplateClaimsParams) {
+  return request.get(`/coupons/templates/${id}/claims`, { params })
 }
 
 // 扫码核销优惠券

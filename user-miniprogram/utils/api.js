@@ -396,6 +396,22 @@ const getMyCoupons = (status = '', applicableType = '') => {
   return get('/member/coupons', params)
 }
 
+/**
+ * 获取开业自助领券活动详情
+ * @param {number|string} templateId 优惠券模板ID
+ */
+const getCouponCampaign = (templateId) => {
+  return get(`/member/coupons/campaign/${templateId}`)
+}
+
+/**
+ * 领取开业活动优惠券
+ * @param {number|string} templateId 优惠券模板ID
+ */
+const claimCoupon = (templateId) => {
+  return post('/member/coupons/claim', { template_id: templateId }, { showLoading: true, loadingText: '领取中...' })
+}
+
 
 // ==================== 订单 ====================
 
@@ -732,6 +748,8 @@ module.exports = {
 
   // 优惠券
   getMyCoupons,
+  getCouponCampaign,
+  claimCoupon,
 
   // 订单
   getOrders,

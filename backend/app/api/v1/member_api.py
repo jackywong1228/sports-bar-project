@@ -1104,8 +1104,8 @@ def create_reservation(
     current_member: Member = Depends(get_current_member),
     db: Session = Depends(get_db)
 ):
-    """创建预约（三级会员制版本：S拒绝/SS仅当天/SSS提前3天+免费小时上限）"""
-    from app.services.booking_service import BookingService
+    """创建预约（S可持 hour_free 券约当天/SS仅当天/SSS提前3天+免费小时）"""
+    from app.services.booking_service import BookingService, is_coupon_applicable_to_venue
 
     venue_id = data.get("venue_id")
     coach_id = data.get("coach_id")
@@ -1124,6 +1124,8 @@ def create_reservation(
     perm = booking_service.check_booking_permission(current_member, venue_id, booking_date)
     if not perm["can_book"]:
         raise HTTPException(status_code=403, detail=perm["reason"])
+    if perm.get("coupon_required") and not coupon_id:
+        raise HTTPException(status_code=400, detail="凭券预约必须选择有效的场地免单券")
 
     # 1.5 营业时间兜底校验（前端 closed 态已禁用点击，此处防绕过）
     if start_time and end_time:
@@ -1202,12 +1204,16 @@ def create_reservation(
             raise HTTPException(status_code=400, detail="优惠券尚未生效")
         if coupon.end_time and coupon.end_time < now:
             raise HTTPException(status_code=400, detail="优惠券已过期")
-        # applicable_type 校验
+        if perm.get("coupon_required") and coupon.template_id not in perm.get("coupon_template_ids", []):
+            raise HTTPException(status_code=400, detail="凭券预约必须使用指定的场地免单券")
+        # applicable_type 与适用场馆白名单校验
         template = db.query(CouponTemplate).filter(CouponTemplate.id == coupon.template_id).first()
         if not template:
             raise HTTPException(status_code=400, detail="优惠券模板不存在")
         if template.applicable_type not in ('venue', 'all'):
             raise HTTPException(status_code=400, detail="该优惠券不适用于场馆预约")
+        if not is_coupon_applicable_to_venue(template, venue_id):
+            raise HTTPException(status_code=400, detail="该优惠券不适用于此场馆")
         # 体验券不可用于支付抵扣
         if coupon.type == 'experience':
             raise HTTPException(status_code=400, detail="体验券不可用于支付抵扣")
@@ -2632,6 +2638,151 @@ def get_member_cards(db: Session = Depends(get_db)):
 
 
 # ==================== 优惠券相关 ====================
+
+@router.get("/coupons/campaign/{template_id}", response_model=ResponseModel)
+def get_coupon_campaign(
+    template_id: int,
+    current_member: Member = Depends(get_current_member),
+    db: Session = Depends(get_db)
+):
+    """会员自助领券活动页信息"""
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == template_id,
+        CouponTemplate.is_deleted == False
+    ).first()
+    if not template:
+        return ResponseModel(code=404, message="活动不存在")
+
+    existing_coupon = db.query(MemberCoupon).filter(
+        MemberCoupon.template_id == template_id,
+        MemberCoupon.member_id == current_member.id
+    ).order_by(MemberCoupon.created_at.desc()).first()
+
+    applicable_ids = []
+    for value in (template.applicable_ids or "").split(','):
+        try:
+            applicable_ids.append(int(value.strip()))
+        except (TypeError, ValueError):
+            continue
+    venues = db.query(Venue).filter(
+        Venue.id.in_(applicable_ids),
+        Venue.is_deleted == False
+    ).all() if applicable_ids else []
+    venue_name_map = {venue.id: venue.name for venue in venues}
+    applicable_venue_names = [
+        venue_name_map[venue_id] for venue_id in applicable_ids
+        if venue_id in venue_name_map
+    ]
+
+    total_count = template.total_count or 0
+    issued_count = template.issued_count or 0
+    remaining = max(0, total_count - issued_count) if total_count > 0 else None
+    level_code = current_member.level.level_code if current_member.level else "S"
+
+    return ResponseModel(data={
+        "id": template.id,
+        "name": template.name,
+        "description": template.description,
+        "type": template.type,
+        "discount_value": float(template.discount_value) if template.discount_value else None,
+        "valid_days": template.valid_days,
+        "total_count": total_count,
+        "issued_count": issued_count,
+        "remaining": remaining,
+        "per_limit": template.per_limit,
+        "claim_enabled": template.claim_enabled,
+        "is_active": template.is_active,
+        "claim_open": bool(
+            template.is_active and template.claim_enabled
+            and (total_count == 0 or issued_count < total_count)
+        ),
+        "applicable_type": template.applicable_type,
+        "applicable_venue_names": applicable_venue_names,
+        "phone_bound": bool(current_member.phone and current_member.phone.strip()),
+        "claimed": existing_coupon is not None,
+        "my_coupon_id": existing_coupon.id if existing_coupon else None,
+        "level_code": level_code
+    })
+
+
+@router.post("/coupons/claim", response_model=ResponseModel)
+def claim_coupon(
+    data: dict,
+    current_member: Member = Depends(get_current_member),
+    db: Session = Depends(get_db)
+):
+    """会员自助领券；同一会员对同一模板仅可领取一次"""
+    template_id = data.get("template_id")
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == template_id,
+        CouponTemplate.is_deleted == False
+    ).first()
+    if not template or not template.is_active or not template.claim_enabled:
+        return ResponseModel(code=400, message="活动未开放")
+
+    if not current_member.phone or not current_member.phone.strip():
+        return ResponseModel(
+            code=400,
+            message="请先绑定手机号后再领取",
+            data={"error_code": "PHONE_REQUIRED"}
+        )
+
+    # MySQL/InnoDB 行锁串行化同一模板的领取。populate_existing 避免等待锁后
+    # 仍使用会话中的旧库存；锁内查询已领记录可同时防止重复发券和超发。
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == template_id,
+        CouponTemplate.is_deleted == False
+    ).populate_existing().with_for_update().first()
+    if not template or not template.is_active or not template.claim_enabled:
+        return ResponseModel(code=400, message="活动未开放")
+
+    existing_coupon = db.query(MemberCoupon).filter(
+        MemberCoupon.template_id == template_id,
+        MemberCoupon.member_id == current_member.id
+    ).order_by(MemberCoupon.created_at.desc()).with_for_update().first()
+    if existing_coupon:
+        return ResponseModel(message="您已领取过该券", data={
+            "coupon_id": existing_coupon.id,
+            "end_time": existing_coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if existing_coupon.end_time else None,
+            "already_claimed": True
+        })
+
+    total_count = template.total_count or 0
+    if total_count > 0 and (template.issued_count or 0) >= total_count:
+        return ResponseModel(code=400, message="已领完")
+
+    now = datetime.now()
+    if template.valid_days:
+        start_time = now
+        end_time = now + timedelta(days=template.valid_days)
+    else:
+        start_time = template.start_time
+        end_time = template.end_time
+
+    coupon = MemberCoupon(
+        template_id=template_id,
+        member_id=current_member.id,
+        name=template.name,
+        type=template.type,
+        discount_value=template.discount_value,
+        min_amount=template.min_amount,
+        start_time=start_time,
+        end_time=end_time,
+        status="unused",
+        experience_days=template.experience_days,
+        experience_level_id=template.experience_level_id
+    )
+    db.add(coupon)
+    template.issued_count = (template.issued_count or 0) + 1
+    db.commit()
+    db.refresh(coupon)
+
+    return ResponseModel(message="领取成功", data={
+        "coupon_id": coupon.id,
+        "end_time": coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if coupon.end_time else None,
+        "already_claimed": False
+    })
+
 
 @router.get("/coupons", response_model=ResponseModel)
 def get_member_coupons(

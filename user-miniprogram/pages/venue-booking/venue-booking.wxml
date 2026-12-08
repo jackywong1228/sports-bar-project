@@ -9,6 +9,15 @@
     </view>
   </view>
 
+  <!-- 开业免单券预约提示：S级持券时不再引导开通会员 -->
+  <view class="campaign-booking-banner" wx:if="{{couponRequired}}">
+    <view class="campaign-banner-content">
+      <text class="campaign-banner-title">持开业免单券可预约当天场馆</text>
+      <text class="campaign-banner-desc">{{availableCoupons.length > 0 ? '下单已自动选中第一张可用免单券，超出1小时补差价' : '暂无可用免单券，请先回活动页领券'}}</text>
+    </view>
+    <button class="campaign-claim-link" wx:if="{{availableCoupons.length === 0}}" bindtap="goToCampaign">去领券</button>
+  </view>
+
   <!-- 额度提示 -->
   <view class="quota-banner" wx:if="{{canBook && remainingQuota > 0}}">
     <text class="quota-text">今日剩余预约额度：{{remainingQuota}}小时</text>
@@ -150,9 +159,9 @@
       class="btn-submit"
       bindtap="submitBooking"
       loading="{{submitting}}"
-      disabled="{{submitting || !canBook}}"
+      disabled="{{submitting || !canBook || (couponRequired && availableCoupons.length === 0)}}"
     >
-      确认预约
+      {{couponRequired && availableCoupons.length === 0 ? '请先领券' : '确认预约'}}
     </button>
   </view>
 
@@ -160,7 +169,7 @@
   <view class="pay-modal-mask" wx:if="{{showPayModal}}" bindtap="closePayModal">
     <view class="pay-modal" catchtap="noop">
       <view class="pay-modal-header">
-        <text class="pay-modal-title">选择支付方式</text>
+        <text class="pay-modal-title">{{couponRequired ? '确认用券与支付' : '选择支付方式'}}</text>
         <view class="pay-modal-close" bindtap="closePayModal">
           <text>X</text>
         </view>
@@ -177,18 +186,21 @@
       <!-- 优惠券选择 -->
       <view class="coupon-section">
         <view class="coupon-section-title">优惠券</view>
-        <view wx:if="{{availableCoupons.length === 0}}" class="coupon-empty">暂无可用优惠券</view>
+        <view class="coupon-required-tip" wx:if="{{couponRequired}}">本券订单需使用免单券，已自动选中且不可取消</view>
+        <view wx:if="{{availableCoupons.length === 0}}" class="coupon-empty">{{couponRequired ? '暂无可用免单券，请先回活动页领券' : '暂无可用优惠券'}}</view>
         <view
           wx:for="{{availableCoupons}}"
           wx:key="id"
-          class="coupon-card {{selectedCouponIndex === index ? 'selected' : ''}}"
+          class="coupon-card {{selectedCouponIndex === index ? 'selected' : ''}} {{couponRequired ? 'coupon-required' : ''}}"
           bindtap="selectCoupon"
           data-index="{{index}}"
         >
           <view class="coupon-card-left">
             <text class="coupon-value" wx:if="{{item.type === 'cash'}}">{{item.discount_value}}</text>
             <text class="coupon-value" wx:elif="{{item.type === 'gift'}}">免单</text>
+            <text class="coupon-value" wx:elif="{{item.type === 'hour_free'}}">{{item.discount_value || 1}}h</text>
             <text class="coupon-unit" wx:if="{{item.type === 'cash'}}">金币</text>
+            <text class="coupon-unit" wx:elif="{{item.type === 'hour_free'}}">场地免单</text>
           </view>
           <view class="coupon-card-right">
             <text class="coupon-name">{{item.name}}</text>
@@ -218,7 +230,7 @@
           <view class="pay-option-check {{selectedPayType === 'wechat' ? 'checked' : ''}}"></view>
         </view>
       </view>
-      <button class="pay-confirm-btn" bindtap="confirmPay">确认支付</button>
+      <button class="pay-confirm-btn" bindtap="confirmPay" disabled="{{couponRequired && selectedCouponIndex < 0}}">{{actualPrice > 0 ? '确认支付' : '确认预约'}}</button>
     </view>
   </view>
 

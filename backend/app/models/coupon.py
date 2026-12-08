@@ -38,6 +38,9 @@ class CouponTemplate(Base, TimestampMixin, SoftDeleteMixin):
 
     # 状态
     is_active = Column(Boolean, default=True, comment="是否启用")
+    # 生产部署需手动执行：
+    # ALTER TABLE coupon_template ADD COLUMN claim_enabled TINYINT(1) NOT NULL DEFAULT 0;
+    claim_enabled = Column(Boolean, default=False, comment="是否开放会员自助领取")
     description = Column(Text, comment="使用说明")
 
 

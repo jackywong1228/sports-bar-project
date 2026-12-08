@@ -1,0 +1,105 @@
+<view class="campaign-page">
+  <view class="hero">
+    <view class="hero-topline">
+      <text class="hero-eyebrow">GRAND OPENING · 新客专享</text>
+      <button class="share-button" open-type="share">分享</button>
+    </view>
+    <text class="hero-title">{{campaign.name}}</text>
+    <text class="hero-subtitle">新客户自助领取，开启运动体验</text>
+    <view class="hero-decoration">SPORTS CLUB</view>
+  </view>
+
+  <view class="coupon-card {{campaign.claimed ? 'coupon-claimed' : ''}}">
+    <view class="coupon-kicker">OPENING EXPERIENCE</view>
+    <view class="coupon-value-row">
+      <text class="coupon-number">1</text>
+      <text class="coupon-hour">小时</text>
+      <text class="coupon-free">场地免单</text>
+    </view>
+    <view class="coupon-divider"></view>
+    <view class="coupon-meta">
+      <text>领取后{{campaign.valid_days}}天有效</text>
+      <text>每微信限{{campaign.per_limit}}次</text>
+    </view>
+    <view class="claimed-seal" wx:if="{{campaign.claimed}}">已领取</view>
+  </view>
+
+  <view class="error-banner" wx:if="{{loadError}}">
+    <text class="error-text">{{loadError}}</text>
+    <button class="retry-button" bindtap="retryLoad" disabled="{{loading}}">重新加载</button>
+  </view>
+
+  <view class="section-card venue-section">
+    <view class="section-heading">
+      <text class="section-title">适用场馆</text>
+      <text class="section-caption">当日可约</text>
+    </view>
+    <view class="venue-list" wx:if="{{campaign.applicable_venue_names.length > 0}}">
+      <view class="venue-item" wx:for="{{campaign.applicable_venue_names}}" wx:key="*this">
+        <text class="venue-dot"></text>
+        <text>{{item}}</text>
+      </view>
+    </view>
+    <view class="venue-loading" wx:else>适用场馆加载中，以活动详情为准</view>
+    <view class="stock-line" wx:if="{{campaign.remaining > 0}}">
+      <text class="stock-dot"></text>
+      <text>限量发放，仅剩 {{campaign.remaining}} 张</text>
+    </view>
+  </view>
+
+  <view class="section-card description-section" wx:if="{{campaign.description}}">
+    <view class="section-title">活动说明</view>
+    <text class="description-text">{{campaign.description}}</text>
+  </view>
+
+  <view class="section-card rules-section">
+    <view class="section-title">使用规则</view>
+    <view class="rule-item">
+      <text class="rule-index">01</text>
+      <text class="rule-text">仅限预约当天场馆，下单时需使用本免单券。</text>
+    </view>
+    <view class="rule-item">
+      <text class="rule-index">02</text>
+      <text class="rule-text">免单 1 小时场地费用，超出 1 小时部分需补差价。</text>
+    </view>
+    <view class="rule-item">
+      <text class="rule-index">03</text>
+      <text class="rule-text">不适用高尔夫包厢等指定场馆，以适用场馆列表为准。</text>
+    </view>
+    <view class="rule-item">
+      <text class="rule-index">04</text>
+      <text class="rule-text">每个微信账号限领 1 次，不可转赠，逾期自动失效。</text>
+    </view>
+  </view>
+
+  <view class="action-bar">
+    <view class="claimed-validity" wx:if="{{campaign.claimed}}">{{claimedValidityText}}</view>
+
+    <button class="primary-button disabled-button" wx:if="{{loading}}" disabled>正在加载活动...</button>
+    <button class="primary-button disabled-button" wx:elif="{{loadError}}" disabled>暂不可领取</button>
+
+    <block wx:elif="{{campaign.claimed}}">
+      <button class="primary-button" bindtap="goBooking">立即预约体验</button>
+    </block>
+
+    <button class="primary-button disabled-button" wx:elif="{{soldOut}}" disabled>已领完</button>
+    <button class="primary-button disabled-button" wx:elif="{{!campaign.claim_open}}" disabled>活动未开放</button>
+
+    <button
+      wx:elif="{{!campaign.phone_bound}}"
+      class="primary-button"
+      open-type="getPhoneNumber"
+      bindgetphonenumber="onGetPhoneNumber"
+      loading="{{submitting}}"
+      disabled="{{submitting}}"
+    >授权手机号并领取</button>
+
+    <button
+      wx:else
+      class="primary-button"
+      bindtap="onClaim"
+      loading="{{submitting}}"
+      disabled="{{submitting}}"
+    >立即领取</button>
+  </view>
+</view>

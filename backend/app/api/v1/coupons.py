@@ -114,6 +114,7 @@ def get_templates(
             "issued_count": item.issued_count,
             "per_limit": item.per_limit,
             "is_active": item.is_active,
+            "claim_enabled": item.claim_enabled,
             "experience_days": item.experience_days,
             "experience_level_id": item.experience_level_id,
             "experience_level_name": experience_level_name,
@@ -168,11 +169,106 @@ def get_template(
         "issued_count": template.issued_count,
         "per_limit": template.per_limit,
         "is_active": template.is_active,
+        "claim_enabled": template.claim_enabled,
         "description": template.description,
         "experience_days": template.experience_days,
         "experience_level_id": template.experience_level_id,
         "experience_level_name": experience_level_name
     })
+
+
+@router.get("/templates/{template_id}/stats", response_model=ResponseModel)
+def get_template_stats(
+    template_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """活动领取及核销统计"""
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == template_id,
+        CouponTemplate.is_deleted == False
+    ).first()
+    if not template:
+        return ResponseModel(code=404, message="模板不存在")
+
+    now = datetime.now()
+    coupon_query = db.query(MemberCoupon).filter(
+        MemberCoupon.template_id == template_id
+    )
+    used_count = coupon_query.filter(MemberCoupon.status == 'used').count()
+    locked_count = coupon_query.filter(MemberCoupon.status == 'locked').count()
+    unused_count = coupon_query.filter(
+        MemberCoupon.status == 'unused',
+        or_(MemberCoupon.end_time.is_(None), MemberCoupon.end_time >= now)
+    ).count()
+    expired_count = coupon_query.filter(
+        MemberCoupon.status == 'unused',
+        MemberCoupon.end_time < now
+    ).count()
+    issued_count = template.issued_count or 0
+
+    return ResponseModel(data={
+        "template_id": template.id,
+        "name": template.name,
+        "total_count": template.total_count,
+        "issued_count": issued_count,
+        "used_count": used_count,
+        "locked_count": locked_count,
+        "unused_count": unused_count,
+        "expired_count": expired_count,
+        "usage_rate": round(used_count / issued_count, 2) if issued_count else 0.0,
+        "claim_enabled": template.claim_enabled
+    })
+
+
+@router.get("/templates/{template_id}/claims", response_model=ResponseModel)
+def get_template_claims(
+    template_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """活动领取明细，按领取时间倒序"""
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == template_id,
+        CouponTemplate.is_deleted == False
+    ).first()
+    if not template:
+        return ResponseModel(code=404, message="模板不存在")
+
+    query = db.query(MemberCoupon).filter(
+        MemberCoupon.template_id == template_id
+    )
+    total = query.count()
+    coupons = query.order_by(MemberCoupon.created_at.desc())\
+        .offset((page - 1) * page_size).limit(page_size).all()
+    member_ids = list({coupon.member_id for coupon in coupons})
+    members = db.query(Member).filter(
+        Member.id.in_(member_ids),
+        Member.is_deleted == False
+    ).all() if member_ids else []
+    member_map = {member.id: member for member in members}
+    now = datetime.now()
+
+    items = []
+    for coupon in coupons:
+        member = member_map.get(coupon.member_id)
+        items.append({
+            "coupon_id": coupon.id,
+            "member_id": coupon.member_id,
+            "member_nickname": member.nickname if member else None,
+            "member_phone": member.phone if member else None,
+            "status": coupon.status,
+            "expired": bool(coupon.end_time and coupon.end_time < now),
+            "claim_time": coupon.created_at.strftime("%Y-%m-%d %H:%M:%S") if coupon.created_at else None,
+            "start_time": coupon.start_time.strftime("%Y-%m-%d %H:%M:%S") if coupon.start_time else None,
+            "end_time": coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if coupon.end_time else None,
+            "use_time": coupon.use_time.strftime("%Y-%m-%d %H:%M:%S") if coupon.use_time else None,
+            "order_id": coupon.order_id
+        })
+
+    return ResponseModel(data={"items": items, "total": total})
 
 
 @router.post("/templates", response_model=ResponseModel)
@@ -205,6 +301,7 @@ def create_template(
         total_count=data.get("total_count", 0),
         per_limit=data.get("per_limit", 1),
         is_active=data.get("is_active", True),
+        claim_enabled=data.get("claim_enabled", False),
         description=data.get("description"),
         experience_days=data.get("experience_days"),
         experience_level_id=data.get("experience_level_id")

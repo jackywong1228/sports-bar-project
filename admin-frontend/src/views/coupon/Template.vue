@@ -62,13 +62,20 @@
             {{ row.issued_count }} / {{ row.total_count || '不限' }}
           </template>
         </el-table-column>
+        <el-table-column label="自助领取" width="110">
+          <template #default="{ row }">
+            <el-tag v-if="row.claim_enabled" type="success" size="small">可自助领取</el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.is_active ? 'success' : 'info'">{{ row.is_active ? '启用' : '停用' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="handleStats(row)">统计</el-button>
             <el-button link type="primary" @click="handleEdit(row)">编辑</el-button>
             <el-button link type="primary" @click="handleIssue(row)">发放</el-button>
             <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
@@ -180,6 +187,10 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <el-form-item label="开放自助领取">
+          <el-switch v-model="formData.claim_enabled" />
+          <div class="form-tip claim-tip">开启后会员可在小程序活动页自助领取（每人限领按上方设置）</div>
+        </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="formData.is_active" />
         </el-form-item>
@@ -220,6 +231,94 @@
         <el-button type="primary" @click="handleIssueSubmit" :loading="issuing">发放</el-button>
       </template>
     </el-dialog>
+
+    <!-- 领取统计弹窗 -->
+    <el-dialog
+      v-model="statsDialogVisible"
+      :title="statsData?.name ? `${statsData.name} - 领取统计` : '领取统计'"
+      width="1100px"
+      destroy-on-close
+    >
+      <div v-loading="statsLoading" class="stats-overview">
+        <el-row :gutter="12">
+          <el-col :xs="12" :sm="8" :lg="4">
+            <el-card shadow="never" class="stat-card">
+              <div class="stat-label">已领取</div>
+              <div class="stat-value">
+                {{ statsData?.issued_count ?? 0 }}<span class="stat-total"> / {{ statsData?.total_count || '不限' }}</span>
+              </div>
+            </el-card>
+          </el-col>
+          <el-col :xs="12" :sm="8" :lg="4">
+            <el-card shadow="never" class="stat-card">
+              <div class="stat-label">已核销</div>
+              <div class="stat-value">{{ statsData?.used_count ?? 0 }}</div>
+            </el-card>
+          </el-col>
+          <el-col :xs="12" :sm="8" :lg="4">
+            <el-card shadow="never" class="stat-card">
+              <div class="stat-label">未使用</div>
+              <div class="stat-value">{{ statsData?.unused_count ?? 0 }}</div>
+            </el-card>
+          </el-col>
+          <el-col :xs="12" :sm="8" :lg="4">
+            <el-card shadow="never" class="stat-card">
+              <div class="stat-label">已过期</div>
+              <div class="stat-value">{{ statsData?.expired_count ?? 0 }}</div>
+            </el-card>
+          </el-col>
+          <el-col :xs="12" :sm="8" :lg="4">
+            <el-card shadow="never" class="stat-card">
+              <div class="stat-label">锁定中</div>
+              <div class="stat-value">{{ statsData?.locked_count ?? 0 }}</div>
+            </el-card>
+          </el-col>
+          <el-col :xs="12" :sm="8" :lg="4">
+            <el-card shadow="never" class="stat-card">
+              <div class="stat-label">核销率</div>
+              <div class="stat-value">{{ formatUsageRate(statsData?.usage_rate) }}</div>
+            </el-card>
+          </el-col>
+        </el-row>
+      </div>
+
+      <div class="claims-title">领取明细</div>
+      <el-table :data="claimsData" v-loading="claimsLoading" stripe empty-text="暂无领取记录">
+        <el-table-column label="领取人昵称" min-width="120">
+          <template #default="{ row }">{{ row.member_nickname || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="手机号" width="130">
+          <template #default="{ row }">{{ row.member_phone || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag :type="getClaimStatus(row).type">{{ getClaimStatus(row).label }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="领取时间" width="170">
+          <template #default="{ row }">{{ row.claim_time || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="有效期至" width="170">
+          <template #default="{ row }">{{ row.end_time || '-' }}</template>
+        </el-table-column>
+        <el-table-column label="使用时间" width="170">
+          <template #default="{ row }">{{ row.use_time || '-' }}</template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        v-model:current-page="claimsPagination.page"
+        v-model:page-size="claimsPagination.pageSize"
+        :total="claimsPagination.total"
+        :page-sizes="[10, 20, 50]"
+        layout="total, sizes, prev, pager, next"
+        @size-change="handleClaimsSizeChange"
+        @current-change="fetchClaims"
+        style="margin-top: 16px; justify-content: flex-end;"
+      />
+      <template #footer>
+        <el-button @click="statsDialogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -227,6 +326,14 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import request from '@/utils/request'
+import {
+  getTemplateClaims,
+  getTemplateStats,
+  type CouponClaimStatus,
+  type CouponTemplateClaim,
+  type CouponTemplateClaimsData,
+  type CouponTemplateStats
+} from '@/api/coupon'
 
 const typeMap: Record<string, string> = { discount: '折扣券', cash: '代金券', gift: '礼品券', experience: '体验券' }
 
@@ -244,7 +351,7 @@ const validType = ref('days')
 const formData = reactive({
   id: 0, name: '', type: '', discount_value: 0, min_amount: 0, max_discount: null,
   applicable_type: 'all', applicable_ids: '', valid_days: 7, start_time: '', end_time: '',
-  total_count: 0, per_limit: 1, is_active: true, description: '',
+  total_count: 0, per_limit: 1, claim_enabled: false, is_active: true, description: '',
   experience_days: null as number | null, experience_level_id: null as number | null
 })
 
@@ -263,6 +370,30 @@ const selectedLevelId = ref<number | null>(null)
 const memberOptions = ref<any[]>([])
 const memberLoading = ref(false)
 let currentTemplateId = 0
+
+const statsDialogVisible = ref(false)
+const statsLoading = ref(false)
+const claimsLoading = ref(false)
+const statsData = ref<CouponTemplateStats | null>(null)
+const claimsData = ref<CouponTemplateClaim[]>([])
+const claimsPagination = reactive({ page: 1, pageSize: 10, total: 0 })
+let statsTemplateId = 0
+
+type ClaimDisplayStatus = CouponClaimStatus | 'expired'
+type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
+
+const claimStatusMap: Record<ClaimDisplayStatus, { label: string; type: TagType }> = {
+  unused: { label: '未使用', type: 'primary' },
+  used: { label: '已使用', type: 'success' },
+  expired: { label: '已过期', type: 'info' },
+  locked: { label: '锁定中', type: 'warning' }
+}
+
+const getClaimStatus = (row: CouponTemplateClaim) => {
+  return claimStatusMap[row.expired ? 'expired' : row.status]
+}
+
+const formatUsageRate = (rate?: number) => `${((rate ?? 0) * 100).toFixed(2)}%`
 
 const fetchList = async () => {
   loading.value = true
@@ -290,7 +421,7 @@ const handleAdd = () => {
   Object.assign(formData, {
     id: 0, name: '', type: '', discount_value: 0, min_amount: 0, max_discount: null,
     applicable_type: 'all', applicable_ids: '', valid_days: 7, start_time: '', end_time: '',
-    total_count: 0, per_limit: 1, is_active: true, description: '',
+    total_count: 0, per_limit: 1, claim_enabled: false, is_active: true, description: '',
     experience_days: null, experience_level_id: null
   })
   validType.value = 'days'
@@ -300,7 +431,7 @@ const handleAdd = () => {
 const handleEdit = async (row: any) => {
   dialogTitle.value = '编辑模板'
   const res = await request.get(`/coupons/templates/${row.id}`)
-  Object.assign(formData, res.data)
+  Object.assign(formData, res.data, { claim_enabled: res.data.claim_enabled ?? false })
   validType.value = res.data.valid_days ? 'days' : 'fixed'
   dialogVisible.value = true
 }
@@ -346,6 +477,53 @@ const handleIssue = (row: any) => {
   selectedLevelId.value = null
   memberOptions.value = []
   issueDialogVisible.value = true
+}
+
+const fetchStats = async () => {
+  if (!statsTemplateId) return
+  statsLoading.value = true
+  try {
+    const res = await getTemplateStats(statsTemplateId)
+    statsData.value = res.data as CouponTemplateStats
+  } finally {
+    statsLoading.value = false
+  }
+}
+
+const fetchClaims = async () => {
+  if (!statsTemplateId) return
+  claimsLoading.value = true
+  try {
+    const res = await getTemplateClaims(statsTemplateId, {
+      page: claimsPagination.page,
+      page_size: claimsPagination.pageSize
+    })
+    const data = res.data as CouponTemplateClaimsData
+    claimsData.value = data.items
+    claimsPagination.total = data.total
+  } finally {
+    claimsLoading.value = false
+  }
+}
+
+const handleStats = async (row: { id: number }) => {
+  statsTemplateId = row.id
+  statsData.value = null
+  claimsData.value = []
+  claimsPagination.page = 1
+  claimsPagination.pageSize = 10
+  claimsPagination.total = 0
+  statsDialogVisible.value = true
+  try {
+    await Promise.all([fetchStats(), fetchClaims()])
+  } catch {
+    // 请求拦截器已统一展示错误信息，保留已成功加载的数据。
+  }
+}
+
+const handleClaimsSizeChange = () => {
+  claimsPagination.page = 1
+  fetchClaims()
 }
 
 const searchMembers = async (query: string) => {
@@ -435,4 +613,13 @@ onMounted(() => {
 .search-card { margin-bottom: 16px; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 .form-tip { font-size: 12px; color: #999; }
+.claim-tip { margin-left: 12px; line-height: 1.5; }
+.stats-overview { min-height: 100px; margin-bottom: 8px; }
+.stats-overview :deep(.el-col) { margin-bottom: 12px; }
+.stat-card { text-align: center; background: #fafafa; }
+.stat-card :deep(.el-card__body) { padding: 16px 8px; }
+.stat-label { margin-bottom: 8px; font-size: 14px; color: #909399; }
+.stat-value { font-size: 26px; font-weight: 600; line-height: 1.3; color: #303133; }
+.stat-total { font-size: 14px; font-weight: 400; color: #909399; }
+.claims-title { margin: 4px 0 12px; font-size: 16px; font-weight: 600; }
 </style>

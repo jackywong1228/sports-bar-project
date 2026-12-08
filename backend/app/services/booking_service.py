@@ -13,6 +13,21 @@ BUSINESS_HOUR_START = 8
 BUSINESS_HOUR_END = 22
 
 
+def is_coupon_applicable_to_venue(template: CouponTemplate, venue_id: int) -> bool:
+    """校验场馆白名单；白名单为空表示不限制，非空则必须精确匹配。"""
+    raw_ids = (template.applicable_ids or "").strip()
+    if not raw_ids:
+        return True
+
+    applicable_ids = set()
+    for value in raw_ids.split(','):
+        try:
+            applicable_ids.add(int(value.strip()))
+        except (TypeError, ValueError):
+            continue
+    return venue_id in applicable_ids
+
+
 class BookingService:
     """预约业务服务 - 三级会员制 S/SS/SSS"""
 
@@ -55,36 +70,40 @@ class BookingService:
         检查会员预约权限（三级会员制）
 
         规则:
-        - S级: 无预约权限
+        - S级: 默认无预约权限；持当前场馆可用的有效 hour_free 券时，可凭券预约当天
         - SS级: can_book_venue=True, 仅当天
         - SSS级: can_book_venue=True, 提前3天, 每日2h免费(超出部分付费)
         """
         level = member.level
+        permission_denial = None
 
-        # 1. 检查会员等级是否可预约
+        # 1. 检查会员等级及订阅有效期；无权限时先尝试 hour_free 券兜底
         if not level or not getattr(level, 'can_book_venue', False):
-            return {
+            permission_denial = {
                 "can_book": False,
                 "reason": "当前等级无预约权限，请开通SS/SSS会员",
                 "need_membership": True
             }
-
-        # 2. 检查会员有效期（SS/SSS 需要有效订阅）
-        if member.subscription_status != 'active' or not member.member_expire_time:
-            return {
+        elif member.subscription_status != 'active' or not member.member_expire_time:
+            permission_denial = {
                 "can_book": False,
                 "reason": "请先开通会员",
                 "need_membership": True
             }
-
-        if member.member_expire_time < datetime.now():
-            return {
+        elif member.member_expire_time < datetime.now():
+            permission_denial = {
                 "can_book": False,
                 "reason": "会员已过期，请续费",
                 "need_membership": True
             }
 
-        # 3. 检查日期范围
+        if permission_denial:
+            coupon_permission = self._get_hour_free_booking_permission(
+                member.id, venue_id, booking_date
+            )
+            return coupon_permission or permission_denial
+
+        # 2. 检查日期范围
         today = date.today()
 
         if booking_date < today:
@@ -162,6 +181,63 @@ class BookingService:
         if free_info:
             result["free_usage_info"] = free_info
 
+        return result
+
+    def _get_hour_free_booking_permission(
+        self, member_id: int, venue_id: int, booking_date: date
+    ) -> Optional[Dict]:
+        """无常规预约权限时，返回当前场馆 hour_free 券的当天预约权限。"""
+        now = datetime.now()
+        rows = self.db.query(MemberCoupon, CouponTemplate).join(
+            CouponTemplate, MemberCoupon.template_id == CouponTemplate.id
+        ).filter(
+            MemberCoupon.member_id == member_id,
+            MemberCoupon.status == 'unused',
+            MemberCoupon.type == 'hour_free',
+            MemberCoupon.start_time <= now,
+            MemberCoupon.end_time >= now,
+            CouponTemplate.applicable_type.in_(['venue', 'all']),
+            CouponTemplate.is_deleted == False
+        ).all()
+
+        rows = [
+            (coupon, template) for coupon, template in rows
+            if is_coupon_applicable_to_venue(template, venue_id)
+        ]
+        if not rows:
+            return None
+
+        available_coupons = [
+            {
+                "id": coupon.id,
+                "template_id": coupon.template_id,
+                "name": coupon.name,
+                "type": coupon.type,
+                "applicable_type": template.applicable_type or "all",
+                "discount_value": float(coupon.discount_value) if coupon.discount_value else None,
+                "min_amount": float(coupon.min_amount) if coupon.min_amount else 0,
+                "end_time": coupon.end_time.isoformat() if coupon.end_time else None
+            }
+            for coupon, template in rows
+        ]
+        today = date.today()
+        can_book_today = booking_date == today
+        result = {
+            "can_book": can_book_today,
+            "booking_range": {
+                "min_date": today.isoformat(),
+                "max_date": today.isoformat()
+            },
+            "available_coupons": available_coupons,
+            "level_code": "S",
+            "coupon_required": True,
+            "coupon_template_ids": list(dict.fromkeys(
+                coupon.template_id for coupon, _ in rows
+            )),
+            "reason": "持场地免单券仅可预约当天场馆"
+        }
+        if not can_book_today:
+            result["reason"] = "S级会员凭券仅可预约当天场馆"
         return result
 
     def check_sss_free_limit(self, member_id: int, booking_date: date, duration_minutes: int, daily_free_hours: int) -> Dict:
