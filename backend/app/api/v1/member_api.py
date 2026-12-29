@@ -2794,6 +2794,16 @@ def get_member_coupons(
     db: Session = Depends(get_db)
 ):
     """获取用户优惠券列表"""
+    # 惰性过期：该会员已到期但仍标记 unused 的券先作废，
+    # 避免过期券出现在「可用券」和订场抵扣列表中
+    db.query(MemberCoupon).filter(
+        MemberCoupon.member_id == current_member.id,
+        MemberCoupon.status == 'unused',
+        MemberCoupon.end_time.isnot(None),
+        MemberCoupon.end_time < datetime.now()
+    ).update({MemberCoupon.status: 'expired'}, synchronize_session=False)
+    db.commit()
+
     # 始终 JOIN CouponTemplate 以获取 applicable_type
     query = db.query(MemberCoupon, CouponTemplate.applicable_type).outerjoin(
         CouponTemplate, MemberCoupon.template_id == CouponTemplate.id
