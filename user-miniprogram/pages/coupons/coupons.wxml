@@ -10,10 +10,13 @@
     <view class="tab-item {{activeTab === 'expired' ? 'active' : ''}}" data-tab="expired" bindtap="onTabChange">
       <text>已过期</text>
     </view>
+    <view class="tab-item {{activeTab === 'gift' ? 'active' : ''}}" data-tab="gift" bindtap="onTabChange">
+      <text>可赠送</text>
+    </view>
   </view>
 
   <!-- 优惠券列表 -->
-  <view class="coupon-list">
+  <view class="coupon-list" wx:if="{{activeTab !== 'gift'}}">
     <view
       class="coupon {{item.displayStatus !== 'unused' ? 'coupon-disabled' : ''}}"
       wx:for="{{coupons}}"
@@ -44,9 +47,56 @@
     </view>
   </view>
 
+  <!-- 可赠送兑换码列表 -->
+  <view class="gift-list" wx:if="{{activeTab === 'gift'}}">
+    <view
+      class="gift-card {{item.status === 'disabled' ? 'gift-card-disabled' : ''}}"
+      wx:for="{{giftCodes}}"
+      wx:key="id"
+    >
+      <view class="gift-card-main">
+        <view class="coupon-left gift-left {{item.status === 'disabled' ? 'left-disabled' : ''}}">
+          <text class="left-value">{{item.leftValue}}</text>
+          <text class="left-label">{{item.leftLabel}}</text>
+        </view>
+        <view class="gift-info">
+          <view class="gift-title-row">
+            <text class="gift-name">{{item.name}}</text>
+            <text class="gift-status gift-status-{{item.status}}" wx:if="{{item.status === 'unused'}}">可赠送</text>
+            <text class="gift-status gift-status-{{item.status}}" wx:elif="{{item.status === 'used'}}">已赠出</text>
+            <text class="gift-status gift-status-{{item.status}}" wx:else>已作废</text>
+          </view>
+          <text class="gift-description" wx:if="{{item.description}}">{{item.description}}</text>
+          <text class="gift-validity" wx:if="{{item.validityText}}">{{item.validityText}}</text>
+          <view class="gift-recipient" wx:if="{{item.status === 'used'}}">
+            <text>领取人：{{item.redeemer_nickname || '好友'}}</text>
+            <text>领取时间：{{item.usedAtText || '未记录'}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="gift-actions" wx:if="{{item.status === 'unused'}}">
+        <button
+          class="gift-button revoke-button"
+          data-id="{{item.id}}"
+          data-name="{{item.name}}"
+          bindtap="onRevokeGift"
+          loading="{{revokingId === item.id}}"
+          disabled="{{revokingId === item.id}}"
+        >撤回</button>
+        <button
+          class="gift-button share-button"
+          open-type="share"
+          data-code="{{item.code}}"
+          data-name="{{item.name}}"
+          disabled="{{revokingId === item.id}}"
+        >赠送好友</button>
+      </view>
+    </view>
+  </view>
+
   <!-- 空状态 -->
-  <view class="empty" wx:if="{{!loading && coupons.length === 0}}">
+  <view class="empty" wx:if="{{!loading && ((activeTab === 'gift' && giftCodes.length === 0) || (activeTab !== 'gift' && coupons.length === 0))}}">
     <image class="empty-icon" src="/assets/icons/empty.png" mode="aspectFit"></image>
-    <text class="empty-text">暂无优惠券</text>
+    <text class="empty-text">{{activeTab === 'gift' ? '暂无待赠送的券，请联系管理员在后台分配' : '暂无优惠券'}}</text>
   </view>
 </view>

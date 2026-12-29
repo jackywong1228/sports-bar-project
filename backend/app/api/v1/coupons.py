@@ -618,6 +618,11 @@ class GiftCodeGenerateRequest(BaseModel):
     template_id: int
     count: int = Field(..., ge=1, le=100)
     remark: Optional[str] = Field(None, max_length=200)
+    assigned_member_id: Optional[int] = None
+
+
+class GiftCodeAssignRequest(BaseModel):
+    member_id: int
 
 
 def get_gift_admin(current_user=Depends(get_current_user)):
@@ -662,7 +667,7 @@ def generate_gift_codes(
     db: Session = Depends(get_db),
     current_user=Depends(get_gift_admin)
 ):
-    """为启用的券模板批量生成一次性礼品码。"""
+    """为启用的券模板批量生成一次性礼品码，可同时指定归属会员。"""
     template = db.query(CouponTemplate).filter(
         CouponTemplate.id == data.template_id,
         CouponTemplate.is_deleted == False
@@ -672,12 +677,25 @@ def generate_gift_codes(
     if not template.is_active:
         return ResponseModel(code=400, message="该优惠券模板已停用")
 
+    assigned_member = None
+    if data.assigned_member_id is not None:
+        assigned_member = db.query(Member).filter(
+            Member.id == data.assigned_member_id,
+            Member.is_deleted == False
+        ).first()
+        if not assigned_member:
+            return ResponseModel(code=404, message="归属会员不存在")
+
+    assigned_at = datetime.now() if assigned_member else None
     codes = _generate_unique_gift_codes(db, data.count)
     gift_codes = [
         CouponGiftCode(
             code=code,
             template_id=template.id,
             status="unused",
+            member_id=None,
+            assigned_member_id=assigned_member.id if assigned_member else None,
+            assigned_at=assigned_at,
             created_by=current_user.username,
             remark=data.remark,
         )
@@ -691,6 +709,40 @@ def generate_gift_codes(
     })
 
 
+@router.post("/gift-codes/{gift_code_id}/assign", response_model=ResponseModel)
+def assign_gift_code(
+    gift_code_id: int,
+    data: GiftCodeAssignRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_gift_admin)
+):
+    """将未兑换的礼品码分配或改派给会员。"""
+    gift_code = db.query(CouponGiftCode).filter(
+        CouponGiftCode.id == gift_code_id
+    ).populate_existing().with_for_update().first()
+    if not gift_code:
+        return ResponseModel(code=404, message="礼品码不存在")
+    if gift_code.status != "unused":
+        return ResponseModel(code=400, message="仅未兑换的礼品码可分配")
+
+    member = db.query(Member).filter(
+        Member.id == data.member_id,
+        Member.is_deleted == False
+    ).first()
+    if not member:
+        return ResponseModel(code=404, message="归属会员不存在")
+
+    gift_code.assigned_member_id = member.id
+    gift_code.assigned_at = datetime.now()
+    db.commit()
+    return ResponseModel(message="分配成功", data={
+        "id": gift_code.id,
+        "assigned_member_id": gift_code.assigned_member_id,
+        "assigned_member_nickname": member.nickname,
+        "assigned_at": gift_code.assigned_at.strftime("%Y-%m-%d %H:%M:%S"),
+    })
+
+
 @router.get("/gift-codes/list", response_model=ResponseModel)
 def get_gift_codes(
     template_id: Optional[int] = None,
@@ -700,7 +752,7 @@ def get_gift_codes(
     db: Session = Depends(get_db),
     current_user=Depends(get_gift_admin)
 ):
-    """分页查询礼品码及兑换会员信息。"""
+    """分页查询礼品码、归属会员及兑换会员信息。"""
     query = db.query(CouponGiftCode)
     if template_id is not None:
         query = query.filter(CouponGiftCode.template_id == template_id)
@@ -714,6 +766,10 @@ def get_gift_codes(
 
     template_ids = {item.template_id for item in gift_codes}
     member_ids = {item.member_id for item in gift_codes if item.member_id is not None}
+    member_ids.update(
+        item.assigned_member_id for item in gift_codes
+        if item.assigned_member_id is not None
+    )
     templates = db.query(CouponTemplate).filter(
         CouponTemplate.id.in_(template_ids)
     ).all() if template_ids else []
@@ -727,6 +783,7 @@ def get_gift_codes(
     for gift_code in gift_codes:
         template = template_map.get(gift_code.template_id)
         member = member_map.get(gift_code.member_id)
+        assigned_member = member_map.get(gift_code.assigned_member_id)
         items.append({
             "id": gift_code.id,
             "code": gift_code.code,
@@ -735,6 +792,9 @@ def get_gift_codes(
             "status": gift_code.status,
             "member_nickname": member.nickname if member else None,
             "member_phone": member.phone if member else None,
+            "assigned_member_id": gift_code.assigned_member_id,
+            "assigned_member_nickname": assigned_member.nickname if assigned_member else None,
+            "assigned_at": gift_code.assigned_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.assigned_at else None,
             "coupon_id": gift_code.coupon_id,
             "used_at": gift_code.used_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.used_at else None,
             "created_at": gift_code.created_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.created_at else None,

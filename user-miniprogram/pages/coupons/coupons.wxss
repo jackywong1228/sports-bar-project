@@ -158,4 +158,146 @@
 .empty-text {
   font-size: 28rpx;
   color: #999;
+  text-align: center;
+  padding: 0 40rpx;
+  line-height: 1.6;
+}
+
+/* 可赠送兑换码 */
+.gift-list {
+  padding: 20rpx;
+}
+
+.gift-card {
+  background: #fff;
+  border-radius: 16rpx;
+  overflow: hidden;
+  margin-bottom: 20rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.06);
+}
+
+.gift-card-disabled {
+  opacity: 0.6;
+}
+
+.gift-card-main {
+  display: flex;
+}
+
+.gift-left {
+  flex-shrink: 0;
+}
+
+.gift-info {
+  flex: 1;
+  min-width: 0;
+  padding: 24rpx;
+}
+
+.gift-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.gift-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 30rpx;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #333;
+}
+
+.gift-status {
+  flex-shrink: 0;
+  margin-left: 12rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 20rpx;
+  font-size: 22rpx;
+  line-height: 1.4;
+}
+
+.gift-status-unused {
+  color: #1A5D3A;
+  background: #EAF4EE;
+}
+
+.gift-status-used {
+  color: #8B7355;
+  background: #F5F0E8;
+}
+
+.gift-status-disabled {
+  color: #888;
+  background: #F0F0F0;
+}
+
+.gift-description,
+.gift-validity {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: #777;
+}
+
+.gift-validity {
+  color: #1A5D3A;
+}
+
+.gift-recipient {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx solid #eee;
+  font-size: 24rpx;
+  line-height: 1.7;
+  color: #666;
+}
+
+.gift-actions {
+  display: flex;
+  padding: 20rpx 24rpx 24rpx;
+  border-top: 1rpx solid #f0f0f0;
+}
+
+.gift-button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 72rpx;
+  margin: 0;
+  padding: 0;
+  border-radius: 36rpx;
+  font-size: 26rpx;
+  font-weight: normal;
+  line-height: 1;
+}
+
+.gift-button::after {
+  border: 0;
+}
+
+.gift-button + .gift-button {
+  margin-left: 16rpx;
+}
+
+.revoke-button {
+  color: #B43C32;
+  background: #fff;
+  border: 2rpx solid #D9A39D;
+}
+
+.share-button {
+  color: #fff;
+  background: linear-gradient(135deg, #1A5D3A 0%, #2E7D52 100%);
+}
+
+.gift-button[disabled] {
+  color: #999;
+  background: #eee;
+  border-color: #ddd;
 }

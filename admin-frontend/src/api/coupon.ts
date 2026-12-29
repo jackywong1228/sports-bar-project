@@ -122,6 +122,9 @@ export interface GiftCodeItem {
   created_at: string
   created_by: string | null
   remark: string | null
+  assigned_member_id: number | null
+  assigned_member_nickname: string | null
+  assigned_at: string | null
 }
 
 export interface GiftCodeListParams {
@@ -135,6 +138,7 @@ export interface GenerateGiftCodesParams {
   template_id: number
   count: number
   remark?: string
+  assigned_member_id?: number
 }
 
 export interface GeneratedGiftCode {
@@ -145,6 +149,11 @@ export interface GeneratedGiftCode {
 // 生成礼品兑换码
 export function generateGiftCodes(data: GenerateGiftCodesParams) {
   return request.post('/coupons/gift-codes/generate', data)
+}
+
+// 分配礼品兑换码到会员
+export function assignGiftCode(id: number, memberId: number) {
+  return request.post(`/coupons/gift-codes/${id}/assign`, { member_id: memberId })
 }
 
 // 礼品兑换码列表

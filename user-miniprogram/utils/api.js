@@ -428,6 +428,24 @@ const claimGiftCoupon = (code) => {
   return post('/member/coupons/gift/claim', { code }, { showLoading: true, loadingText: '领取中...' })
 }
 
+/**
+ * 获取当前会员名下的可赠送兑换码
+ * @param {string} status 可选状态：unused / used / disabled
+ */
+const getMyGiftCodes = (status = '') => {
+  const params = {}
+  if (status) params.status = status
+  return get('/member/gift-codes/mine', params)
+}
+
+/**
+ * 撤回本人名下尚未领取的兑换码
+ * @param {number|string} id 兑换码ID
+ */
+const revokeGiftCode = (id) => {
+  return post(`/member/gift-codes/${id}/revoke`)
+}
+
 
 // ==================== 订单 ====================
 
@@ -768,6 +786,8 @@ module.exports = {
   claimCoupon,
   getGiftCoupon,
   claimGiftCoupon,
+  getMyGiftCodes,
+  revokeGiftCode,
 
   // 订单
   getOrders,

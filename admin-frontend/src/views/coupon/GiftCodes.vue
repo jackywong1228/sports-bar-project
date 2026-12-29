@@ -54,6 +54,9 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="归属会员" min-width="130" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.assigned_member_nickname || '-' }}</template>
+        </el-table-column>
         <el-table-column label="备注" min-width="130" show-overflow-tooltip>
           <template #default="{ row }">{{ row.remark || '-' }}</template>
         </el-table-column>
@@ -70,10 +73,13 @@
           <template #default="{ row }">{{ row.created_by || '-' }}</template>
         </el-table-column>
         <el-table-column prop="created_at" label="创建时间" width="170" />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openQrCodeDialog(row)">二维码</el-button>
             <el-button link type="primary" @click="copyGiftLink(row.code)">复制链接</el-button>
+            <el-button v-if="row.status === 'unused'" link type="primary" @click="openAssignDialog(row)">
+              分配
+            </el-button>
             <el-button
               v-if="row.status === 'unused'"
               link
@@ -120,6 +126,26 @@
           <el-input-number v-model="generateForm.count" :min="1" :max="100" :precision="0" style="width: 100%" />
           <div class="form-tip">单次可生成 1-100 个兑换码</div>
         </el-form-item>
+        <el-form-item label="分配到会员">
+          <el-select
+            v-model="generateForm.assigned_member_id"
+            placeholder="输入昵称或手机号搜索（可选）"
+            clearable
+            filterable
+            remote
+            :remote-method="searchGenerateMembers"
+            :loading="generateMemberLoading"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="member in generateMemberOptions"
+              :key="member.id"
+              :label="formatMemberLabel(member)"
+              :value="member.id"
+            />
+          </el-select>
+          <div class="form-tip">不选择则只生成兑换码，不分配会员</div>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="generateForm.remark" placeholder="如：送张三" maxlength="200" show-word-limit />
         </el-form-item>
@@ -147,6 +173,38 @@
         <el-button type="primary" :loading="generating" @click="handleGenerate">
           {{ generatedCodes.length ? '继续生成' : '生成' }}
         </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="assignDialogVisible" title="分配礼品兑换码" width="500px" destroy-on-close>
+      <el-form label-width="100px">
+        <el-form-item label="兑换码">
+          <span class="gift-code">{{ assignTarget?.code }}</span>
+        </el-form-item>
+        <el-form-item label="分配到会员" required>
+          <el-select
+            v-model="assignMemberId"
+            placeholder="输入昵称或手机号搜索"
+            clearable
+            filterable
+            remote
+            :remote-method="searchAssignMembers"
+            :loading="assignMemberLoading"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="member in assignMemberOptions"
+              :key="member.id"
+              :label="formatMemberLabel(member)"
+              :value="member.id"
+            />
+          </el-select>
+          <div class="form-tip">仅未使用的兑换码可分配，重新选择会员可改派</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="assignDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="assigning" @click="handleAssign">确认分配</el-button>
       </template>
     </el-dialog>
 
@@ -179,6 +237,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import {
+  assignGiftCode,
   disableGiftCode,
   generateGiftCodes,
   getCouponTemplates,
@@ -189,13 +248,21 @@ import {
   type GiftCodeItem,
   type GiftCodeStatus
 } from '@/api/coupon'
+import { getMemberList } from '@/api/member'
 
 interface CouponTemplateOption {
   id: number
   name: string
 }
 
+interface MemberOption {
+  id: number
+  nickname: string | null
+  phone: string | null
+}
+
 type TagType = 'primary' | 'success' | 'info' | 'warning' | 'danger'
+type MemberSearchTarget = 'generate' | 'assign'
 
 const statusMap: Record<GiftCodeStatus, { label: string; type: TagType }> = {
   unused: { label: '未使用', type: 'primary' },
@@ -219,15 +286,26 @@ const generateDialogVisible = ref(false)
 const generateFormRef = ref<FormInstance>()
 const generating = ref(false)
 const generatedCodes = ref<GeneratedGiftCode[]>([])
+const generateMemberOptions = ref<MemberOption[]>([])
+const generateMemberLoading = ref(false)
 const generateForm = reactive({
   template_id: undefined as number | undefined,
   count: 1,
-  remark: ''
+  remark: '',
+  assigned_member_id: undefined as number | undefined
 })
 const generateRules = {
   template_id: [{ required: true, message: '请选择券模板', trigger: 'change' }],
   count: [{ required: true, message: '请输入生成数量', trigger: 'blur' }]
 }
+
+const assignDialogVisible = ref(false)
+const assignTarget = ref<GiftCodeItem | null>(null)
+const assignMemberId = ref<number>()
+const assignMemberOptions = ref<MemberOption[]>([])
+const assignMemberLoading = ref(false)
+const assigning = ref(false)
+const memberSearchSequences: Record<MemberSearchTarget, number> = { generate: 0, assign: 0 }
 
 const qrCodeDialogVisible = ref(false)
 const qrCodeLoading = ref(false)
@@ -235,6 +313,42 @@ const qrCodeBase64 = ref('')
 const currentGiftCode = ref<GiftCodeItem | null>(null)
 const envVersion = ref<GiftCodeEnvVersion>('release')
 const disablingId = ref<number | null>(null)
+
+const formatMemberLabel = (member: MemberOption) => {
+  const nickname = member.nickname || '未命名会员'
+  return member.phone ? `${nickname}(${member.phone})` : nickname
+}
+
+const searchMembers = async (query: string, target: MemberSearchTarget) => {
+  const keyword = query.trim()
+  const optionsRef = target === 'generate' ? generateMemberOptions : assignMemberOptions
+  const loadingRef = target === 'generate' ? generateMemberLoading : assignMemberLoading
+  const sequence = ++memberSearchSequences[target]
+
+  if (!keyword) {
+    loadingRef.value = false
+    return
+  }
+
+  loadingRef.value = true
+  try {
+    const res = await getMemberList({
+      ...(/^\d+$/.test(keyword) ? { phone: keyword } : { nickname: keyword }),
+      page: 1,
+      page_size: 20
+    })
+    if (sequence === memberSearchSequences[target]) {
+      optionsRef.value = (res.data.items || []) as MemberOption[]
+    }
+  } finally {
+    if (sequence === memberSearchSequences[target]) {
+      loadingRef.value = false
+    }
+  }
+}
+
+const searchGenerateMembers = (query: string) => searchMembers(query, 'generate')
+const searchAssignMembers = (query: string) => searchMembers(query, 'assign')
 
 const fetchCouponTemplates = async () => {
   const res = await getCouponTemplates({ page: 1, page_size: 100 })
@@ -275,7 +389,10 @@ const handleSizeChange = () => {
 }
 
 const openGenerateDialog = () => {
-  Object.assign(generateForm, { template_id: undefined, count: 1, remark: '' })
+  Object.assign(generateForm, { template_id: undefined, count: 1, remark: '', assigned_member_id: undefined })
+  generateMemberOptions.value = []
+  generateMemberLoading.value = false
+  memberSearchSequences.generate += 1
   generatedCodes.value = []
   generateDialogVisible.value = true
 }
@@ -290,13 +407,43 @@ const handleGenerate = async () => {
     const res = await generateGiftCodes({
       template_id: generateForm.template_id,
       count: generateForm.count,
-      ...(remark ? { remark } : {})
+      ...(remark ? { remark } : {}),
+      ...(generateForm.assigned_member_id ? { assigned_member_id: generateForm.assigned_member_id } : {})
     })
     generatedCodes.value = (res.data.generated || []) as GeneratedGiftCode[]
     ElMessage.success(`成功生成 ${generatedCodes.value.length} 个兑换码`)
     fetchList()
   } finally {
     generating.value = false
+  }
+}
+
+const openAssignDialog = (row: GiftCodeItem) => {
+  assignTarget.value = row
+  assignMemberId.value = row.assigned_member_id ?? undefined
+  assignMemberOptions.value = row.assigned_member_id
+    ? [{ id: row.assigned_member_id, nickname: row.assigned_member_nickname, phone: null }]
+    : []
+  assignMemberLoading.value = false
+  memberSearchSequences.assign += 1
+  assignDialogVisible.value = true
+}
+
+const handleAssign = async () => {
+  if (!assignTarget.value) return
+  if (!assignMemberId.value) {
+    ElMessage.warning('请选择要分配的会员')
+    return
+  }
+
+  assigning.value = true
+  try {
+    await assignGiftCode(assignTarget.value.id, assignMemberId.value)
+    ElMessage.success('兑换码已分配')
+    assignDialogVisible.value = false
+    await fetchList()
+  } finally {
+    assigning.value = false
   }
 }
 

@@ -1,10 +1,13 @@
 const app = getApp()
+const api = require('../../utils/api')
 
 Page({
   data: {
     coupons: [],
+    giftCodes: [],
     loading: true,
-    activeTab: 'unused' // unused / used / expired
+    revokingId: null,
+    activeTab: 'unused' // unused / used / expired / gift
   },
 
   onLoad() {
@@ -22,6 +25,11 @@ Page({
   },
 
   async loadCoupons() {
+    if (this.data.activeTab === 'gift') {
+      await this.loadGiftCodes()
+      return
+    }
+
     this.setData({ loading: true })
     try {
       const res = await app.request({ url: '/member/coupons' })
@@ -92,6 +100,80 @@ Page({
     }
   },
 
+  // 加载当前会员名下可赠送的一次性兑换码
+  async loadGiftCodes() {
+    this.setData({ loading: true })
+    try {
+      const res = await api.getMyGiftCodes()
+      const giftCodes = (res.data || []).map(item => {
+        let leftLabel = '优惠券'
+        let leftValue = '¥' + (item.discount_value || 0)
+
+        if (item.type === 'hour_free') {
+          leftLabel = '场地免单'
+          leftValue = (item.discount_value || 1) + '小时'
+        } else if (item.type === 'gift') {
+          leftLabel = '赠品'
+          leftValue = '免费'
+        } else if (item.type === 'cash') {
+          leftLabel = '代金券'
+        } else if (item.type === 'discount') {
+          leftLabel = '折扣券'
+          leftValue = (item.discount_value || 0) + '折'
+        }
+
+        return {
+          ...item,
+          leftLabel,
+          leftValue,
+          validityText: Number(item.valid_days) > 0 ? `兑换后${item.valid_days}天有效` : '',
+          usedAtText: this.formatGiftTime(item.used_at)
+        }
+      })
+
+      this.setData({ giftCodes, loading: false })
+    } catch (err) {
+      console.error('加载可赠送优惠券失败:', err)
+      this.setData({ loading: false })
+    }
+  },
+
+  formatGiftTime(value) {
+    if (!value) return ''
+    return String(value)
+      .replace('T', ' ')
+      .replace(/\.\d+/, '')
+      .replace(/(Z|[+-]\d{2}:?\d{2})$/, '')
+      .slice(0, 16)
+  },
+
+  // 撤回本人名下尚未被领取的兑换码
+  onRevokeGift(e) {
+    const { id, name } = e.currentTarget.dataset
+    if (!id || this.data.revokingId !== null) return
+
+    wx.showModal({
+      title: '撤回赠送',
+      content: `确定撤回「${name || '这张券'}」吗？撤回后好友将无法通过原分享链接领取。`,
+      confirmText: '撤回',
+      confirmColor: '#B43C32',
+      success: async (res) => {
+        if (!res.confirm) return
+
+        this.setData({ revokingId: id })
+        try {
+          await api.revokeGiftCode(id)
+          wx.showToast({ title: '撤回成功', icon: 'success' })
+          await this.loadGiftCodes()
+        } catch (err) {
+          console.error('撤回赠送优惠券失败:', err)
+        } finally {
+          this.setData({ revokingId: null })
+        }
+      }
+    })
+  },
+
   // 点击优惠券
   onCouponTap(e) {
     const coupon = e.currentTarget.dataset.coupon
@@ -103,6 +185,21 @@ Page({
     } else {
       // 场馆相关券跳转预约
       wx.switchTab({ url: '/pages/venue/venue' })
+    }
+  },
+
+  onShareAppMessage(e) {
+    const dataset = e && e.target && e.target.dataset
+    if (e && e.from === 'button' && dataset && dataset.code) {
+      return {
+        title: `${dataset.name}，送你一张场地免单券`,
+        path: `/pages/campaign/gift?code=${dataset.code}`
+      }
+    }
+
+    return {
+      title: '我的优惠券',
+      path: '/pages/coupons/coupons'
     }
   }
 })

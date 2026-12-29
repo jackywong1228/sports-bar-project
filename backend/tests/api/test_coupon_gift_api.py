@@ -308,3 +308,234 @@ def test_disabled_gift_code_cannot_be_claimed(
     assert claimed.json()["code"] == 400
     assert claimed.json()["message"] == "该礼品券已作废"
     assert db.query(MemberCoupon).count() == 0
+
+
+def generate_assigned(admin_client, template_id, member_id, count=1):
+    response = admin_client.post(
+        "/api/v1/coupons/gift-codes/generate",
+        json={
+            "template_id": template_id,
+            "count": count,
+            "assigned_member_id": member_id,
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["code"] == 200
+    return response.json()["data"]["generated"]
+
+
+def test_generate_with_assignment_and_list_fields(admin_client, gift_data, db):
+    generated = generate_assigned(
+        admin_client,
+        gift_data["template"].id,
+        gift_data["member"].id,
+        count=2,
+    )
+    assert len(generated) == 2
+
+    db.expire_all()
+    gift_codes = db.query(CouponGiftCode).order_by(CouponGiftCode.id).all()
+    assert len(gift_codes) == 2
+    assert all(
+        item.assigned_member_id == gift_data["member"].id for item in gift_codes
+    )
+    assert all(item.assigned_at is not None for item in gift_codes)
+
+    listed = admin_client.get(
+        "/api/v1/coupons/gift-codes/list", params={"page_size": 100}
+    )
+    assert listed.status_code == 200
+    items = listed.json()["data"]["items"]
+    assert listed.json()["data"]["total"] == 2
+    assert len(items) == 2
+    for item in items:
+        assert item["assigned_member_id"] == gift_data["member"].id
+        assert item["assigned_member_nickname"] == gift_data["member"].nickname
+        assert item["assigned_at"] is not None
+
+    missing_member = admin_client.post(
+        "/api/v1/coupons/gift-codes/generate",
+        json={
+            "template_id": gift_data["template"].id,
+            "count": 1,
+            "assigned_member_id": 999999,
+        },
+    )
+    assert missing_member.json()["code"] == 404
+    assert missing_member.json()["message"] == "归属会员不存在"
+    assert db.query(CouponGiftCode).count() == 2
+
+
+def test_assign_and_reassign_unused_gift_code(admin_client, gift_data, db):
+    generated = generate_one(admin_client, gift_data["template"].id)
+
+    assigned = admin_client.post(
+        f"/api/v1/coupons/gift-codes/{generated['id']}/assign",
+        json={"member_id": gift_data["member"].id},
+    )
+    assert assigned.json()["code"] == 200
+    assert assigned.json()["data"]["assigned_member_id"] == gift_data["member"].id
+    assert assigned.json()["data"]["assigned_member_nickname"] == gift_data["member"].nickname
+    assert assigned.json()["data"]["assigned_at"] is not None
+
+    db.expire_all()
+    gift_code = db.get(CouponGiftCode, generated["id"])
+    assert gift_code.assigned_member_id == gift_data["member"].id
+    assert gift_code.assigned_at is not None
+
+    reassigned = admin_client.post(
+        f"/api/v1/coupons/gift-codes/{generated['id']}/assign",
+        json={"member_id": gift_data["other_member"].id},
+    )
+    assert reassigned.json()["code"] == 200
+    db.expire_all()
+    gift_code = db.get(CouponGiftCode, generated["id"])
+    assert gift_code.assigned_member_id == gift_data["other_member"].id
+
+    disabled = admin_client.post(
+        f"/api/v1/coupons/gift-codes/{generated['id']}/disable"
+    )
+    assert disabled.json()["code"] == 200
+    rejected = admin_client.post(
+        f"/api/v1/coupons/gift-codes/{generated['id']}/assign",
+        json={"member_id": gift_data["member"].id},
+    )
+    assert rejected.json()["code"] == 400
+    assert rejected.json()["message"] == "仅未兑换的礼品码可分配"
+
+
+def test_member_mine_only_returns_own_codes_with_template_fields(
+    admin_client, client_factory, gift_data
+):
+    own_generated = generate_assigned(
+        admin_client,
+        gift_data["template"].id,
+        gift_data["member"].id,
+        count=2,
+    )
+    other_generated = generate_assigned(
+        admin_client,
+        gift_data["template"].id,
+        gift_data["other_member"].id,
+    )[0]
+    generate_one(admin_client, gift_data["template"].id)
+
+    client = make_member_client(client_factory, gift_data["member"])
+    mine = client.get("/api/v1/member/gift-codes/mine")
+    assert mine.status_code == 200
+    items = mine.json()["data"]
+    own_ids = {item["id"] for item in own_generated}
+    assert {item["id"] for item in items} == own_ids
+    assert [item["id"] for item in items] == sorted(own_ids, reverse=True)
+
+    item = items[0]
+    assert set(item) == {
+        "id", "code", "template_id", "name", "description", "type",
+        "discount_value", "valid_days", "status", "assigned_at", "used_at",
+        "redeemer_nickname", "redeemer_phone",
+    }
+    assert item["template_id"] == gift_data["template"].id
+    assert item["name"] == gift_data["template"].name
+    assert item["description"] == gift_data["template"].description
+    assert item["type"] == gift_data["template"].type
+    assert item["discount_value"] == 1.0
+    assert item["valid_days"] == 30
+    assert item["status"] == "unused"
+    assert item["assigned_at"] is not None
+    assert item["used_at"] is None
+    assert item["redeemer_nickname"] is None
+    assert item["redeemer_phone"] is None
+
+    unused = client.get(
+        "/api/v1/member/gift-codes/mine", params={"status": "unused"}
+    ).json()["data"]
+    assert len(unused) == 2
+    used = client.get(
+        "/api/v1/member/gift-codes/mine", params={"status": "used"}
+    ).json()["data"]
+    assert used == []
+
+    other_client = make_member_client(client_factory, gift_data["other_member"])
+    other_items = other_client.get("/api/v1/member/gift-codes/mine").json()["data"]
+    assert [item["id"] for item in other_items] == [other_generated["id"]]
+
+
+def test_member_can_revoke_own_unused_gift_code(
+    admin_client, client_factory, gift_data, db
+):
+    generated = generate_assigned(
+        admin_client, gift_data["template"].id, gift_data["member"].id
+    )[0]
+    client = make_member_client(client_factory, gift_data["member"])
+
+    revoked = client.post(f"/api/v1/member/gift-codes/{generated['id']}/revoke")
+    assert revoked.status_code == 200
+    assert revoked.json()["code"] == 200
+    assert revoked.json()["data"] == {
+        "id": generated["id"], "status": "disabled"
+    }
+    db.expire_all()
+    assert db.get(CouponGiftCode, generated["id"]).status == "disabled"
+
+    pending = client.get(
+        "/api/v1/member/gift-codes/mine", params={"status": "unused"}
+    ).json()["data"]
+    assert pending == []
+    disabled = client.get(
+        "/api/v1/member/gift-codes/mine", params={"status": "disabled"}
+    ).json()["data"]
+    assert [item["id"] for item in disabled] == [generated["id"]]
+
+    repeated = client.post(f"/api/v1/member/gift-codes/{generated['id']}/revoke")
+    assert repeated.json()["code"] == 400
+
+
+def test_other_member_cannot_revoke_gift_code(
+    admin_client, client_factory, gift_data, db
+):
+    generated = generate_assigned(
+        admin_client, gift_data["template"].id, gift_data["member"].id
+    )[0]
+    other_client = make_member_client(client_factory, gift_data["other_member"])
+
+    revoked = other_client.post(
+        f"/api/v1/member/gift-codes/{generated['id']}/revoke"
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["code"] == 400
+    assert revoked.json()["message"] == "仅本人名下未赠送的礼品券可撤回"
+    db.expire_all()
+    assert db.get(CouponGiftCode, generated["id"]).status == "unused"
+
+
+def test_used_gift_code_leaves_pending_list_and_cannot_be_revoked(
+    admin_client, client_factory, gift_data, db
+):
+    generated = generate_assigned(
+        admin_client, gift_data["template"].id, gift_data["member"].id
+    )[0]
+    redeemer_client = make_member_client(client_factory, gift_data["other_member"])
+    claimed = redeemer_client.post(
+        "/api/v1/member/coupons/gift/claim", json={"code": generated["code"]}
+    )
+    assert claimed.json()["code"] == 200
+
+    owner_client = make_member_client(client_factory, gift_data["member"])
+    history = owner_client.get("/api/v1/member/gift-codes/mine").json()["data"]
+    assert len(history) == 1
+    assert history[0]["status"] == "used"
+    assert history[0]["used_at"] is not None
+    assert history[0]["redeemer_nickname"] == gift_data["other_member"].nickname
+    assert history[0]["redeemer_phone"] == gift_data["other_member"].phone
+    pending = owner_client.get(
+        "/api/v1/member/gift-codes/mine", params={"status": "unused"}
+    ).json()["data"]
+    assert pending == []
+
+    revoked = owner_client.post(
+        f"/api/v1/member/gift-codes/{generated['id']}/revoke"
+    )
+    assert revoked.json()["code"] == 400
+    db.expire_all()
+    assert db.get(CouponGiftCode, generated["id"]).status == "used"
+    assert db.query(MemberCoupon).count() == 1

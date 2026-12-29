@@ -2784,6 +2784,84 @@ def claim_coupon(
     })
 
 
+@router.get("/gift-codes/mine", response_model=ResponseModel)
+def get_my_gift_codes(
+    status: Optional[str] = None,
+    current_member: Member = Depends(get_current_member),
+    db: Session = Depends(get_db)
+):
+    """查询当前会员名下的礼品码，可按状态筛选待赠送记录。"""
+    query = db.query(CouponGiftCode).filter(
+        CouponGiftCode.assigned_member_id == current_member.id
+    )
+    if status:
+        query = query.filter(CouponGiftCode.status == status)
+    gift_codes = query.order_by(
+        CouponGiftCode.created_at.desc(), CouponGiftCode.id.desc()
+    ).all()
+
+    template_ids = {item.template_id for item in gift_codes}
+    redeemer_ids = {item.member_id for item in gift_codes if item.member_id is not None}
+    templates = db.query(CouponTemplate).filter(
+        CouponTemplate.id.in_(template_ids),
+        CouponTemplate.is_deleted == False
+    ).all() if template_ids else []
+    redeemers = db.query(Member).filter(
+        Member.id.in_(redeemer_ids)
+    ).all() if redeemer_ids else []
+    template_map = {item.id: item for item in templates}
+    redeemer_map = {item.id: item for item in redeemers}
+
+    result = []
+    for gift_code in gift_codes:
+        template = template_map.get(gift_code.template_id)
+        redeemer = redeemer_map.get(gift_code.member_id)
+        result.append({
+            "id": gift_code.id,
+            "code": gift_code.code,
+            "template_id": gift_code.template_id,
+            "name": template.name if template else None,
+            "description": template.description if template else None,
+            "type": template.type if template else None,
+            "discount_value": (
+                float(template.discount_value)
+                if template and template.discount_value is not None else None
+            ),
+            "valid_days": template.valid_days if template else None,
+            "status": gift_code.status,
+            "assigned_at": gift_code.assigned_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.assigned_at else None,
+            "used_at": gift_code.used_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.used_at else None,
+            "redeemer_nickname": redeemer.nickname if redeemer else None,
+            "redeemer_phone": redeemer.phone if redeemer else None,
+        })
+    return ResponseModel(data=result)
+
+
+@router.post("/gift-codes/{gift_code_id}/revoke", response_model=ResponseModel)
+def revoke_my_gift_code(
+    gift_code_id: int,
+    current_member: Member = Depends(get_current_member),
+    db: Session = Depends(get_db)
+):
+    """撤回当前会员名下尚未被领取的礼品码。"""
+    gift_code = db.query(CouponGiftCode).filter(
+        CouponGiftCode.id == gift_code_id
+    ).populate_existing().with_for_update().first()
+    if (
+        not gift_code
+        or gift_code.assigned_member_id != current_member.id
+        or gift_code.status != "unused"
+    ):
+        return ResponseModel(code=400, message="仅本人名下未赠送的礼品券可撤回")
+
+    gift_code.status = "disabled"
+    db.commit()
+    return ResponseModel(message="撤回成功", data={
+        "id": gift_code.id,
+        "status": gift_code.status,
+    })
+
+
 @router.get("/coupons/gift/{code}", response_model=ResponseModel)
 def get_coupon_gift(
     code: str,
