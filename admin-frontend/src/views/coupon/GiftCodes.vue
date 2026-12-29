@@ -237,7 +237,7 @@ const envVersion = ref<GiftCodeEnvVersion>('release')
 const disablingId = ref<number | null>(null)
 
 const fetchCouponTemplates = async () => {
-  const res = await getCouponTemplates({ page: 1, page_size: 1000 })
+  const res = await getCouponTemplates({ page: 1, page_size: 100 })
   couponTemplates.value = (res.data.list || []) as CouponTemplateOption[]
 }
 
