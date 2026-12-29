@@ -142,9 +142,16 @@ Page({
           this.applyCouponBookingRange(data.booking_range)
         }
 
+        if (couponRequired) {
+          // 记录用户曾持活动券：券核销后再次检查权限时，不再弹开通会员引导
+          this._hadCampaignCoupon = true
+        }
+
         if (!data.can_book) {
           if (couponRequired) {
             this.showCouponRequiredTip(data.reason)
+          } else if (this._hadCampaignCoupon) {
+            this.showCouponUsedTip()
           } else {
             this.showBookingTip(mappedLevel, data.reason)
           }
@@ -158,7 +165,7 @@ Page({
         isMember: app.globalData.isMember,
         memberLevel: app.globalData.memberLevel
       })
-      if (!couponRequired && !app.globalData.isMember) {
+      if (!couponRequired && !app.globalData.isMember && !this._hadCampaignCoupon) {
         this.showBookingTip(app.globalData.memberLevel, '')
       }
     }
@@ -234,6 +241,21 @@ Page({
       cancelText: '知道了',
       success: (res) => {
         if (res.confirm) this.goToCampaign()
+      }
+    })
+  },
+
+  // 活动券已核销后的提示（预约成功后回页面再次检查权限时触发）
+  showCouponUsedTip() {
+    wx.showModal({
+      title: '预约提示',
+      content: '您的1小时场地免单券已使用，可在「我的订单」中查看预约详情。如需继续预约，可开通会员或联系场馆工作人员。',
+      confirmText: '查看订单',
+      cancelText: '知道了',
+      success: (res) => {
+        if (res.confirm) {
+          wx.navigateTo({ url: '/pages/orders/orders?type=venue' })
+        }
       }
     })
   },
