@@ -35,6 +35,8 @@ Page({
   },
 
   onLoad() {
+    // 保存完整菜单，供餐饮开关过滤使用
+    this.baseMenus = this.data.menus
     this.checkLoginStatus()
   },
 
@@ -52,6 +54,10 @@ Page({
     this.setData({
       isLoggedIn,
       memberInfo: memberInfo,
+      // 餐饮许可证审核期间隐藏「餐饮订单」入口
+      menus: app.globalData.foodEnabled
+        ? (this.baseMenus || this.data.menus)
+        : (this.baseMenus || this.data.menus).filter(m => (m.url || '').indexOf('/pages/food-') !== 0),
       memberLevel: memberLevel,
       isMember: app.globalData.isMember || (memberLevel === 'SS' || memberLevel === 'SSS'),
       memberTheme: app.globalData.memberTheme

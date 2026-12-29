@@ -20,7 +20,16 @@ Page({
 
     // UI配置相关
     visibleBlocks: ['banner', 'quick_entry', 'hot_venues', 'hot_activities', 'hot_coaches'],
-    uiConfigLoaded: false
+    uiConfigLoaded: false,
+
+    // 餐饮点单开关（许可证审核期间为 false，隐藏 hero 餐饮入口）
+    foodEnabled: app.globalData.foodEnabled
+  },
+
+  // 过滤餐饮入口：foodEnabled=false 时从快捷入口列表移除点单相关项
+  _filterFoodEntries(list) {
+    if (app.globalData.foodEnabled) return list
+    return (list || []).filter(e => (e.url || '').indexOf('/pages/food-') !== 0)
   },
 
   onLoad() {
@@ -65,7 +74,7 @@ Page({
 
       this.setData({
         visibleBlocks: blocksConfig.length > 0 ? blocksConfig : this.data.visibleBlocks,
-        quickEntries: quickEntries.length > 0 ? quickEntries : this.getDefaultQuickEntries(),
+        quickEntries: this._filterFoodEntries(quickEntries.length > 0 ? quickEntries : this.getDefaultQuickEntries()),
         uiConfigLoaded: true
       })
 
@@ -84,7 +93,7 @@ Page({
 
   // 获取默认快捷入口
   getDefaultQuickEntries() {
-    return [
+    return this._filterFoodEntries([
       { icon: '/assets/icons/venue-entry.png', text: '场馆预约', url: '/pages/venue/venue', linkType: 'tab' },
       { icon: '/assets/icons/coach-entry.png', text: '教练预约', url: '/pages/coach-list/coach-list', linkType: 'page' },
       { icon: '/assets/icons/activity-entry.png', text: '活动报名', url: '/pages/activity/activity', linkType: 'tab' },
@@ -93,7 +102,7 @@ Page({
       { icon: '/assets/icons/mall-entry.png', text: '餐饮点单', url: '/pages/food-menu/food-menu', linkType: 'page' },
       { icon: '/assets/icons/member-entry.png', text: '会员中心', url: '/pages/member/member', linkType: 'page' },
       { icon: '/assets/icons/coupon-entry.png', text: '我的券包', url: '/pages/coupons/coupons', linkType: 'page' }
-    ]
+    ])
   },
 
   // tabBar 页面清单（与 app.json 一致）：navigateTo 跳转这些页面会静默失败，必须 switchTab

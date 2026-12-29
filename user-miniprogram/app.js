@@ -5,6 +5,9 @@ App({
     token: '',
     openid: '',
     baseUrl: 'https://yunlifang.cloud/api/v1',
+    // 餐饮点单总开关：食品经营许可证办理期间隐藏所有点单入口（首页/我的）。
+    // 许可证下来后改回 true 并重新提审即可恢复，页面代码无需改动。
+    foodEnabled: false,
     // 教练相关
     coachInfo: null,
     coachToken: '',
