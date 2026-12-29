@@ -4,7 +4,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, func
 
-from app.models import Member, MemberLevel, Reservation, MemberCoupon, CouponTemplate
+from app.models import Member, MemberLevel, Reservation, MemberCoupon, CouponTemplate, Venue
 
 
 # 场馆营业时间（半开区间 [start, end)）
@@ -183,10 +183,22 @@ class BookingService:
 
         return result
 
+    def _resolve_permission_venue_ids(self, ref_id: int) -> List[int]:
+        """权限入口可能传场馆类型ID或场馆ID：类型ID展开为该类型下全部场馆ID；
+        查不到对应类型时按场馆ID原样返回（预约创建等直接传场馆ID的调用方）。"""
+        venues = self.db.query(Venue).filter(
+            Venue.type_id == ref_id,
+            Venue.is_deleted == False
+        ).all()
+        if venues:
+            return [v.id for v in venues]
+        return [ref_id]
+
     def _get_hour_free_booking_permission(
         self, member_id: int, venue_id: int, booking_date: date
     ) -> Optional[Dict]:
         """无常规预约权限时，返回当前场馆 hour_free 券的当天预约权限。"""
+        candidate_venue_ids = self._resolve_permission_venue_ids(venue_id)
         now = datetime.now()
         rows = self.db.query(MemberCoupon, CouponTemplate).join(
             CouponTemplate, MemberCoupon.template_id == CouponTemplate.id
@@ -202,7 +214,7 @@ class BookingService:
 
         rows = [
             (coupon, template) for coupon, template in rows
-            if is_coupon_applicable_to_venue(template, venue_id)
+            if any(is_coupon_applicable_to_venue(template, vid) for vid in candidate_venue_ids)
         ]
         if not rows:
             return None
