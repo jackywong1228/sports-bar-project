@@ -79,6 +79,30 @@ def delete_member_level(
     if count > 0:
         raise HTTPException(status_code=400, detail="有会员使用此等级，无法删除")
 
+    # 检查会员卡套餐引用（ORM 删除等级时会尝试将套餐 level_id 置空，触发 NOT NULL 约束 500）
+    from app.models import MemberCard
+    card_count = db.query(MemberCard).filter(
+        MemberCard.level_id == level_id,
+        MemberCard.is_deleted == False
+    ).count()
+    if card_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"该等级被 {card_count} 个会员卡套餐引用，请先在会员卡管理中删除相关套餐后再删除等级"
+        )
+
+    # 检查体验券模板引用
+    from app.models import CouponTemplate
+    tpl_count = db.query(CouponTemplate).filter(
+        CouponTemplate.experience_level_id == level_id,
+        CouponTemplate.is_deleted == False
+    ).count()
+    if tpl_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"该等级被 {tpl_count} 个体验券模板引用，请先调整相关券模板后再删除等级"
+        )
+
     db.delete(level)
     db.commit()
     return ResponseModel(message="删除成功")
