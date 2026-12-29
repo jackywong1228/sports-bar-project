@@ -412,6 +412,22 @@ const claimCoupon = (templateId) => {
   return post('/member/coupons/claim', { template_id: templateId }, { showLoading: true, loadingText: '领取中...' })
 }
 
+/**
+ * 获取一次性礼品券详情
+ * @param {string} code 礼品券字母数字码
+ */
+const getGiftCoupon = (code) => {
+  return get(`/member/coupons/gift/${encodeURIComponent(code)}`)
+}
+
+/**
+ * 领取一次性礼品券
+ * @param {string} code 礼品券字母数字码
+ */
+const claimGiftCoupon = (code) => {
+  return post('/member/coupons/gift/claim', { code }, { showLoading: true, loadingText: '领取中...' })
+}
+
 
 // ==================== 订单 ====================
 
@@ -750,6 +766,8 @@ module.exports = {
   getMyCoupons,
   getCouponCampaign,
   claimCoupon,
+  getGiftCoupon,
+  claimGiftCoupon,
 
   // 订单
   getOrders,

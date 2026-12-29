@@ -37,13 +37,19 @@ Page({
     this.handleSceneEntry(options)
   },
 
-  // 小程序码 scene 路由：活动码 page 固定为首页，scene=t={券模板ID} 时自动跳转开业活动页
+  // 小程序码 scene 路由：page 固定为首页，t={券模板ID} 跳开业活动页，g={字母数字码} 跳礼品券页
   // （getUnlimited 对新页面会报 invalid page，故活动码统一走首页+scene 中转）
   handleSceneEntry(options) {
     const scene = decodeURIComponent((options && options.scene) || '')
     const match = scene.match(/^t=(\d+)$/)
     if (match) {
       wx.navigateTo({ url: `/pages/campaign/campaign?id=${match[1]}` })
+      return
+    }
+
+    const giftMatch = scene.match(/^g=([A-Za-z0-9]+)$/)
+    if (giftMatch) {
+      wx.navigateTo({ url: `/pages/campaign/gift?code=${giftMatch[1]}` })
     }
   },
 

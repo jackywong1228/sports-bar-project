@@ -1,0 +1,128 @@
+<view class="gift-page">
+  <view class="hero">
+    <view class="hero-topline">
+      <text class="hero-eyebrow">A GIFT FOR YOU · 好友赠礼</text>
+      <button class="share-button" open-type="share">分享</button>
+    </view>
+    <text class="hero-title">{{gift.name}}</text>
+    <text class="hero-subtitle">好友赠你一份运动体验礼</text>
+    <view class="hero-decoration">SPORTS CLUB</view>
+  </view>
+
+  <view class="coupon-card {{gift.status !== 'available' ? 'coupon-inactive' : ''}}">
+    <view class="coupon-kicker">ONE-TIME GIFT</view>
+    <view class="coupon-value-row">
+      <text class="coupon-number">{{gift.discount_value}}</text>
+      <text class="coupon-hour">小时</text>
+      <text class="coupon-free">场地免单</text>
+    </view>
+    <view class="coupon-divider"></view>
+    <view class="coupon-meta">
+      <text>兑换后{{gift.valid_days}}天有效</text>
+      <text>一次性礼品券</text>
+    </view>
+    <view class="coupon-seal" wx:if="{{gift.status === 'used'}}">{{gift.used_by_me ? '已兑换' : '已领取'}}</view>
+    <view class="coupon-seal" wx:elif="{{gift.status === 'disabled'}}">已作废</view>
+  </view>
+
+  <view class="error-banner" wx:if="{{loadError}}">
+    <text class="error-text">{{loadError}}</text>
+    <button class="retry-button" bindtap="retryLoad" disabled="{{loading}}">重新加载</button>
+  </view>
+
+  <view class="status-card status-success" wx:if="{{claimSucceeded}}">
+    <view class="status-icon">✓</view>
+    <view class="status-content">
+      <view class="status-title">领取成功</view>
+      <view class="status-description">{{validityText}}，可前往场馆预约使用。</view>
+    </view>
+  </view>
+  <view class="status-card status-success" wx:elif="{{gift.status === 'used' && gift.used_by_me}}">
+    <view class="status-icon">✓</view>
+    <view class="status-content">
+      <view class="status-title">你已兑换过该礼品券</view>
+      <view class="status-description">{{validityText}}，可前往场馆预约使用。</view>
+    </view>
+  </view>
+  <view class="status-card status-muted" wx:elif="{{gift.status === 'used'}}">
+    <view class="status-icon">×</view>
+    <view class="status-content">
+      <view class="status-title">该礼品券已被领取，链接已失效</view>
+      <view class="status-description">每张礼品券仅可由一位好友兑换。</view>
+    </view>
+  </view>
+  <view class="status-card status-muted" wx:elif="{{gift.status === 'disabled'}}">
+    <view class="status-icon">!</view>
+    <view class="status-content">
+      <view class="status-title">该礼品券已作废</view>
+      <view class="status-description">如有疑问，请联系赠礼好友或场馆客服。</view>
+    </view>
+  </view>
+
+  <view class="section-card venue-section">
+    <view class="section-heading">
+      <text class="section-title">适用场馆</text>
+      <text class="section-caption">预约时选用</text>
+    </view>
+    <view class="venue-list" wx:if="{{gift.applicable_venue_names.length > 0}}">
+      <view class="venue-item" wx:for="{{gift.applicable_venue_names}}" wx:key="*this">
+        <text class="venue-dot"></text>
+        <text>{{item}}</text>
+      </view>
+    </view>
+    <view class="venue-empty" wx:else>{{loading ? '适用场馆加载中...' : '适用场馆以礼品券详情为准'}}</view>
+  </view>
+
+  <view class="section-card description-section" wx:if="{{gift.description}}">
+    <view class="section-title">赠礼说明</view>
+    <text class="description-text">{{gift.description}}</text>
+  </view>
+
+  <view class="section-card rules-section">
+    <view class="section-title">兑换规则</view>
+    <view class="rule-item">
+      <text class="rule-index">01</text>
+      <text class="rule-text">每位好友限兑换一次，兑换后本链接自动失效。</text>
+    </view>
+    <view class="rule-item">
+      <text class="rule-index">02</text>
+      <text class="rule-text">兑换后{{gift.valid_days}}天有效，请在有效期内预约使用。</text>
+    </view>
+    <view class="rule-item">
+      <text class="rule-index">03</text>
+      <text class="rule-text">免单 {{gift.discount_value}} 小时场地费用，适用场馆以本页列表为准。</text>
+    </view>
+  </view>
+
+  <view class="action-bar">
+    <view class="claimed-validity" wx:if="{{claimSucceeded || (gift.status === 'used' && gift.used_by_me)}}">{{validityText}}</view>
+
+    <button class="primary-button disabled-button" wx:if="{{loading}}" disabled>正在加载礼品...</button>
+    <button class="primary-button disabled-button" wx:elif="{{loadError}}" disabled>暂不可领取</button>
+
+    <block wx:elif="{{claimSucceeded || (gift.status === 'used' && gift.used_by_me)}}">
+      <button class="primary-button" bindtap="goBooking">立即预约体验</button>
+    </block>
+
+    <button class="primary-button disabled-button" wx:elif="{{gift.status === 'used'}}" disabled>链接已失效</button>
+    <button class="primary-button disabled-button" wx:elif="{{gift.status === 'disabled'}}" disabled>礼品券已作废</button>
+    <button class="primary-button disabled-button" wx:elif="{{gift.status !== 'available'}}" disabled>暂不可领取</button>
+
+    <button
+      wx:elif="{{!gift.phone_bound}}"
+      class="primary-button"
+      open-type="getPhoneNumber"
+      bindgetphonenumber="onGetPhoneNumber"
+      loading="{{submitting}}"
+      disabled="{{submitting}}"
+    >授权手机号并领取</button>
+
+    <button
+      wx:else
+      class="primary-button"
+      bindtap="onClaim"
+      loading="{{submitting}}"
+      disabled="{{submitting}}"
+    >立即领取</button>
+  </view>
+</view>

@@ -105,3 +105,61 @@ export function getTemplateClaims(id: number, params: CouponTemplateClaimsParams
 export function verifyCoupon(data: { coupon_id: number }) {
   return request.post('/coupons/verify-coupon', data)
 }
+
+export type GiftCodeStatus = 'unused' | 'used' | 'disabled'
+export type GiftCodeEnvVersion = 'release' | 'trial' | 'develop'
+
+export interface GiftCodeItem {
+  id: number
+  code: string
+  template_id: number
+  template_name: string
+  status: GiftCodeStatus
+  member_nickname: string | null
+  member_phone: string | null
+  coupon_id: number | null
+  used_at: string | null
+  created_at: string
+  created_by: string | null
+  remark: string | null
+}
+
+export interface GiftCodeListParams {
+  template_id?: number
+  status?: GiftCodeStatus
+  page: number
+  page_size: number
+}
+
+export interface GenerateGiftCodesParams {
+  template_id: number
+  count: number
+  remark?: string
+}
+
+export interface GeneratedGiftCode {
+  id: number
+  code: string
+}
+
+// 生成礼品兑换码
+export function generateGiftCodes(data: GenerateGiftCodesParams) {
+  return request.post('/coupons/gift-codes/generate', data)
+}
+
+// 礼品兑换码列表
+export function getGiftCodeList(params: GiftCodeListParams) {
+  return request.get('/coupons/gift-codes/list', { params })
+}
+
+// 作废礼品兑换码
+export function disableGiftCode(id: number) {
+  return request.post(`/coupons/gift-codes/${id}/disable`)
+}
+
+// 获取礼品兑换码小程序二维码
+export function getGiftCodeQrCode(id: number, envVersion: GiftCodeEnvVersion) {
+  return request.get(`/coupons/gift-codes/${id}/qrcode`, {
+    params: { env_version: envVersion }
+  })
+}

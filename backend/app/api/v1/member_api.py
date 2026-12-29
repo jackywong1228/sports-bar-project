@@ -25,7 +25,7 @@ from app.models.message import Banner, Announcement
 from app.models.mall import ProductCategory, Product, ProductOrder
 from app.models.member import MemberCard, MemberLevel, MemberCardOrder
 from app.core.wechat_pay import wechat_pay
-from app.models.coupon import MemberCoupon, CouponTemplate
+from app.models.coupon import CouponGiftCode, MemberCoupon, CouponTemplate
 from app.models.ui_editor import UIConfigVersion, UIPageConfig, UIBlockConfig, UIMenuItem
 from app.schemas.common import ResponseModel
 from app.api.deps import get_current_member, get_current_member_optional
@@ -2781,6 +2781,140 @@ def claim_coupon(
         "coupon_id": coupon.id,
         "end_time": coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if coupon.end_time else None,
         "already_claimed": False
+    })
+
+
+@router.get("/coupons/gift/{code}", response_model=ResponseModel)
+def get_coupon_gift(
+    code: str,
+    current_member: Member = Depends(get_current_member),
+    db: Session = Depends(get_db)
+):
+    """会员打开礼品链接后查看券信息和兑换状态。"""
+    gift_code = db.query(CouponGiftCode).filter(
+        CouponGiftCode.code == code.strip()
+    ).first()
+    if not gift_code:
+        return ResponseModel(code=404, message="礼品券不存在")
+
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == gift_code.template_id,
+        CouponTemplate.is_deleted == False
+    ).first()
+    if not template:
+        return ResponseModel(code=404, message="礼品券不存在")
+
+    applicable_ids = []
+    for value in (template.applicable_ids or "").split(','):
+        try:
+            applicable_ids.append(int(value.strip()))
+        except (TypeError, ValueError):
+            continue
+    venues = db.query(Venue).filter(
+        Venue.id.in_(applicable_ids),
+        Venue.is_deleted == False
+    ).all() if applicable_ids else []
+    venue_name_map = {venue.id: venue.name for venue in venues}
+    applicable_venue_names = [
+        venue_name_map[venue_id] for venue_id in applicable_ids
+        if venue_id in venue_name_map
+    ]
+
+    return ResponseModel(data={
+        "code": gift_code.code,
+        "name": template.name,
+        "description": template.description,
+        "type": template.type,
+        "discount_value": float(template.discount_value) if template.discount_value else None,
+        "valid_days": template.valid_days,
+        "applicable_venue_names": applicable_venue_names,
+        "status": "available" if gift_code.status == "unused" else gift_code.status,
+        "used_by_me": bool(
+            gift_code.status == "used" and gift_code.member_id == current_member.id
+        ),
+        "phone_bound": bool(current_member.phone and current_member.phone.strip()),
+    })
+
+
+@router.post("/coupons/gift/claim", response_model=ResponseModel)
+def claim_coupon_gift(
+    data: dict,
+    current_member: Member = Depends(get_current_member),
+    db: Session = Depends(get_db)
+):
+    """使用一次性礼品码兑换会员券；MySQL/InnoDB 行锁防止并发重复兑换。"""
+    if not current_member.phone or not current_member.phone.strip():
+        return ResponseModel(
+            code=400,
+            message="请先绑定手机号后再领取",
+            data={"error_code": "PHONE_REQUIRED"}
+        )
+
+    code = str(data.get("code") or "").strip()
+    gift_code = db.query(CouponGiftCode).filter(
+        CouponGiftCode.code == code
+    ).populate_existing().with_for_update().first()
+    if not gift_code:
+        return ResponseModel(code=404, message="礼品券不存在")
+    if gift_code.status == "disabled":
+        return ResponseModel(code=400, message="该礼品券已作废")
+    if gift_code.status == "used":
+        if gift_code.member_id != current_member.id:
+            return ResponseModel(code=400, message="该礼品券已被领取")
+        coupon = db.query(MemberCoupon).filter(
+            MemberCoupon.id == gift_code.coupon_id
+        ).first() if gift_code.coupon_id else None
+        return ResponseModel(message="您已领取过该礼品券", data={
+            "coupon_id": gift_code.coupon_id,
+            "end_time": coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if coupon and coupon.end_time else None,
+            "already_claimed": True,
+        })
+    if gift_code.status != "unused":
+        return ResponseModel(code=400, message="该礼品券不可领取")
+
+    # 同一模板的发放计数也加行锁，避免不同礼品码并发兑换时计数丢失。
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == gift_code.template_id,
+        CouponTemplate.is_deleted == False
+    ).populate_existing().with_for_update().first()
+    if not template:
+        return ResponseModel(code=404, message="礼品券不存在")
+
+    now = datetime.now()
+    if template.valid_days:
+        start_time = now
+        end_time = now + timedelta(days=template.valid_days)
+    else:
+        start_time = template.start_time
+        end_time = template.end_time
+
+    coupon = MemberCoupon(
+        template_id=template.id,
+        member_id=current_member.id,
+        name=template.name,
+        type=template.type,
+        discount_value=template.discount_value,
+        min_amount=template.min_amount,
+        start_time=start_time,
+        end_time=end_time,
+        status="unused",
+        experience_days=template.experience_days,
+        experience_level_id=template.experience_level_id
+    )
+    db.add(coupon)
+    db.flush()
+    gift_code.status = "used"
+    gift_code.member_id = current_member.id
+    gift_code.coupon_id = coupon.id
+    gift_code.used_at = now
+    template.issued_count = (template.issued_count or 0) + 1
+    db.commit()
+    db.refresh(coupon)
+
+    return ResponseModel(message="领取成功", data={
+        "coupon_id": coupon.id,
+        "end_time": coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if coupon.end_time else None,
+        "already_claimed": False,
     })
 
 

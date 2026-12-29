@@ -219,6 +219,12 @@ const routes: RouteRecordRaw[] = [
             meta: { title: '优惠券模板' }
           },
           {
+            path: 'gift-codes',
+            name: 'CouponGiftCodes',
+            component: () => import('@/views/coupon/GiftCodes.vue'),
+            meta: { title: '礼品兑换码' }
+          },
+          {
             path: 'record',
             name: 'CouponRecord',
             component: () => import('@/views/coupon/Record.vue'),

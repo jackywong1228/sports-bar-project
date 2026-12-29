@@ -7,7 +7,7 @@ from app.models.coach import Coach, CoachSchedule, CoachApplication
 from app.models.coach_course import CoachCourse, CoachCourseSession, CoachBooking
 from app.models.activity import Activity, ActivityRegistration
 from app.models.food import FoodCategory, FoodItem, FoodOrder, FoodOrderItem, FoodSpecGroup, FoodSpecOption  # 餐饮点单收银（Phase 1 重构）
-from app.models.coupon import CouponTemplate, MemberCoupon, CouponPack, CouponPackItem
+from app.models.coupon import CouponTemplate, MemberCoupon, CouponPack, CouponPackItem, CouponGiftCode
 from app.models.mall import ProductCategory, Product, ProductOrder
 from app.models.finance import RechargeOrder, ConsumeRecord, CoachSettlement, FinanceStat, RechargePackage
 from app.models.message import MessageTemplate, Message, Announcement, Banner
@@ -32,7 +32,7 @@ __all__ = [
     "CoachCourse", "CoachCourseSession", "CoachBooking",
     "Activity", "ActivityRegistration",
     "FoodCategory", "FoodItem", "FoodOrder", "FoodOrderItem", "FoodSpecGroup", "FoodSpecOption",  # 餐饮点单收银（Phase 1 重构）
-    "CouponTemplate", "MemberCoupon", "CouponPack", "CouponPackItem",
+    "CouponTemplate", "MemberCoupon", "CouponPack", "CouponPackItem", "CouponGiftCode",
     "ProductCategory", "Product", "ProductOrder",
     "RechargeOrder", "ConsumeRecord", "CoachSettlement", "FinanceStat", "RechargePackage",
     "MessageTemplate", "Message", "Announcement", "Banner",

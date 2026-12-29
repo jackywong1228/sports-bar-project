@@ -1,13 +1,17 @@
 from fastapi import APIRouter, Depends, Query, BackgroundTasks, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
-from typing import Optional, List
+from typing import Literal, Optional, List
 from datetime import datetime, timedelta
+from pydantic import BaseModel, Field
 import asyncio
+import base64
+import secrets
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.api.deps import get_current_user
-from app.models.coupon import CouponTemplate, MemberCoupon
+from app.models.coupon import CouponGiftCode, CouponTemplate, MemberCoupon
 from app.models.member import Member, MemberLevel
 from app.schemas.response import ResponseModel, PageResponseModel
 from app.core.wechat import user_wechat_service, subscribe_message_helper, WeChatAPIError
@@ -602,3 +606,193 @@ def verify_coupon(
         "verified_at": now.strftime("%Y-%m-%d %H:%M:%S"),
         "verified_by": current_user.username
     })
+
+
+# ================== 一次性礼品券兑换码 ==================
+
+GIFT_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+GIFT_CODE_LENGTH = 12
+
+
+class GiftCodeGenerateRequest(BaseModel):
+    template_id: int
+    count: int = Field(..., ge=1, le=100)
+    remark: Optional[str] = Field(None, max_length=200)
+
+
+def get_gift_admin(current_user=Depends(get_current_user)):
+    """仅允许白名单管理员管理礼品券兑换码。"""
+    allowed_usernames = {
+        username.strip()
+        for username in settings.GIFT_ADMIN_USERNAMES.split(',')
+        if username.strip()
+    }
+    if current_user.username not in allowed_usernames:
+        raise HTTPException(status_code=403, detail="无礼品券管理权限")
+    return current_user
+
+
+def _random_gift_code() -> str:
+    return ''.join(secrets.choice(GIFT_CODE_ALPHABET) for _ in range(GIFT_CODE_LENGTH))
+
+
+def _generate_unique_gift_codes(db: Session, count: int) -> List[str]:
+    """生成批次内不重复且数据库中不存在的随机码。"""
+    codes = set()
+    while len(codes) < count:
+        candidates = {
+            _random_gift_code()
+            for _ in range((count - len(codes)) * 2)
+        }
+        candidates.difference_update(codes)
+        if not candidates:
+            continue
+        existing_codes = {
+            row[0] for row in db.query(CouponGiftCode.code).filter(
+                CouponGiftCode.code.in_(candidates)
+            ).all()
+        }
+        codes.update(candidates - existing_codes)
+    return list(codes)[:count]
+
+
+@router.post("/gift-codes/generate", response_model=ResponseModel)
+def generate_gift_codes(
+    data: GiftCodeGenerateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_gift_admin)
+):
+    """为启用的券模板批量生成一次性礼品码。"""
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == data.template_id,
+        CouponTemplate.is_deleted == False
+    ).first()
+    if not template:
+        return ResponseModel(code=404, message="券模板不存在")
+    if not template.is_active:
+        return ResponseModel(code=400, message="该优惠券模板已停用")
+
+    codes = _generate_unique_gift_codes(db, data.count)
+    gift_codes = [
+        CouponGiftCode(
+            code=code,
+            template_id=template.id,
+            status="unused",
+            created_by=current_user.username,
+            remark=data.remark,
+        )
+        for code in codes
+    ]
+    db.add_all(gift_codes)
+    db.commit()
+
+    return ResponseModel(message="生成成功", data={
+        "generated": [{"id": item.id, "code": item.code} for item in gift_codes]
+    })
+
+
+@router.get("/gift-codes/list", response_model=ResponseModel)
+def get_gift_codes(
+    template_id: Optional[int] = None,
+    status: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_gift_admin)
+):
+    """分页查询礼品码及兑换会员信息。"""
+    query = db.query(CouponGiftCode)
+    if template_id is not None:
+        query = query.filter(CouponGiftCode.template_id == template_id)
+    if status:
+        query = query.filter(CouponGiftCode.status == status)
+
+    total = query.count()
+    gift_codes = query.order_by(
+        CouponGiftCode.created_at.desc(), CouponGiftCode.id.desc()
+    ).offset((page - 1) * page_size).limit(page_size).all()
+
+    template_ids = {item.template_id for item in gift_codes}
+    member_ids = {item.member_id for item in gift_codes if item.member_id is not None}
+    templates = db.query(CouponTemplate).filter(
+        CouponTemplate.id.in_(template_ids)
+    ).all() if template_ids else []
+    members = db.query(Member).filter(
+        Member.id.in_(member_ids)
+    ).all() if member_ids else []
+    template_map = {item.id: item for item in templates}
+    member_map = {item.id: item for item in members}
+
+    items = []
+    for gift_code in gift_codes:
+        template = template_map.get(gift_code.template_id)
+        member = member_map.get(gift_code.member_id)
+        items.append({
+            "id": gift_code.id,
+            "code": gift_code.code,
+            "template_id": gift_code.template_id,
+            "template_name": template.name if template else None,
+            "status": gift_code.status,
+            "member_nickname": member.nickname if member else None,
+            "member_phone": member.phone if member else None,
+            "coupon_id": gift_code.coupon_id,
+            "used_at": gift_code.used_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.used_at else None,
+            "created_at": gift_code.created_at.strftime("%Y-%m-%d %H:%M:%S") if gift_code.created_at else None,
+            "created_by": gift_code.created_by,
+            "remark": gift_code.remark,
+        })
+
+    return ResponseModel(data={"items": items, "total": total})
+
+
+@router.post("/gift-codes/{gift_code_id}/disable", response_model=ResponseModel)
+def disable_gift_code(
+    gift_code_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_gift_admin)
+):
+    """作废尚未兑换的礼品码。"""
+    gift_code = db.query(CouponGiftCode).filter(
+        CouponGiftCode.id == gift_code_id
+    ).first()
+    if not gift_code:
+        return ResponseModel(code=404, message="礼品码不存在")
+    if gift_code.status != "unused":
+        return ResponseModel(code=400, message="仅未兑换的礼品码可作废")
+
+    gift_code.status = "disabled"
+    db.commit()
+    return ResponseModel(message="作废成功", data={
+        "id": gift_code.id,
+        "status": gift_code.status,
+    })
+
+
+@router.get("/gift-codes/{gift_code_id}/qrcode", response_model=ResponseModel)
+async def get_gift_code_qrcode(
+    gift_code_id: int,
+    env_version: Literal["release", "trial", "develop"] = Query("release"),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_gift_admin)
+):
+    """生成打开首页并携带 g=兑换码 场景值的小程序码。"""
+    gift_code = db.query(CouponGiftCode).filter(
+        CouponGiftCode.id == gift_code_id
+    ).first()
+    if not gift_code:
+        raise HTTPException(status_code=404, detail="礼品码不存在")
+
+    scene = f"g={gift_code.code}"
+    try:
+        image_data = await user_wechat_service.get_unlimited_wxacode(
+            scene=scene,
+            page="pages/index/index",
+            width=430,
+            env_version=env_version,
+        )
+        base64_str = base64.b64encode(image_data).decode("utf-8")
+        return ResponseModel(data={
+            "base64": f"data:image/png;base64,{base64_str}"
+        })
+    except WeChatAPIError as exc:
+        raise HTTPException(status_code=400, detail=f"生成小程序码失败: {exc.errmsg}")

@@ -106,3 +106,18 @@ class CouponPackItem(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint('pack_id', 'template_id', name='uk_pack_template'),
     )
+
+
+class CouponGiftCode(Base, TimestampMixin):
+    """一次性礼品券兑换码"""
+    __tablename__ = "coupon_gift_code"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(20), unique=True, nullable=False, comment="12位礼品券兑换码")
+    template_id = Column(Integer, ForeignKey("coupon_template.id"), nullable=False, comment="券模板ID")
+    status = Column(String(20), default="unused", nullable=False, comment="状态：unused/used/disabled")
+    member_id = Column(Integer, ForeignKey("member.id"), nullable=True, comment="兑换会员ID")
+    coupon_id = Column(Integer, ForeignKey("member_coupon.id"), nullable=True, comment="兑换生成的会员券ID")
+    created_by = Column(String(50), nullable=False, comment="创建管理员用户名")
+    remark = Column(String(200), nullable=True, comment="备注")
+    used_at = Column(DateTime, nullable=True, comment="兑换时间")

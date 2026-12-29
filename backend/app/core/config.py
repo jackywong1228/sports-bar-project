@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     APP_NAME: str = "场馆体育社交管理系统"
     DEBUG: bool = False  # 生产环境默认关闭调试模式
     API_V1_PREFIX: str = "/api/v1"
+    # 礼品券管理白名单，多个管理员用户名以英文逗号分隔
+    GIFT_ADMIN_USERNAMES: str = "admin"
 
     # 微信小程序配置（用户端）
     WECHAT_APP_ID: str = ""  # 小程序AppID

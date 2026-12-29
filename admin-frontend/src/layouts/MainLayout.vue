@@ -93,6 +93,7 @@ const menuList = [
     children: [
       { path: '/coupon/verify', title: '扫码核销' },
       { path: '/coupon/template', title: '优惠券模板' },
+      { path: '/coupon/gift-codes', title: '礼品兑换码' },
       { path: '/coupon/record', title: '发放记录' },
       { path: '/coupon/pack', title: '优惠券合集' }
     ]
