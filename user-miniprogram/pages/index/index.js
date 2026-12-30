@@ -26,10 +26,13 @@ Page({
     foodEnabled: app.globalData.foodEnabled
   },
 
-  // 过滤餐饮入口：foodEnabled=false 时从快捷入口列表移除点单相关项
+  // 过滤快捷入口：foodEnabled=false 时移除点单相关项；会员中心/积分商城入口整体隐藏
   _filterFoodEntries(list) {
-    if (app.globalData.foodEnabled) return list
-    return (list || []).filter(e => (e.url || '').indexOf('/pages/food-') !== 0)
+    return (list || []).filter(e => {
+      const url = e.url || ''
+      if (url === '/pages/member/member' || url === '/pages/mall/mall') return false
+      return app.globalData.foodEnabled || url.indexOf('/pages/food-') !== 0
+    })
   },
 
   onLoad(options) {
