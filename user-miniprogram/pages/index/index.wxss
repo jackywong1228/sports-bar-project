@@ -398,12 +398,16 @@
 /* 教练网格 - 高端版 */
 .coach-grid {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 20rpx;
+  overflow-x: auto;
+  padding-bottom: 8rpx;
+  -webkit-overflow-scrolling: touch;
 }
 
 .coach-card-premium {
-  width: calc(50% - 10rpx);
+  flex: 0 0 200rpx;
+  width: 200rpx;
   background: #FFFFFF;
   border-radius: 16rpx;
   padding: 24rpx;
