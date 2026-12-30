@@ -1105,7 +1105,9 @@ def create_reservation(
     db: Session = Depends(get_db)
 ):
     """创建预约（S可持 hour_free 券约当天/SS仅当天/SSS提前3天+免费小时）"""
-    from app.services.booking_service import BookingService, is_coupon_applicable_to_venue
+    from app.services.booking_service import (
+        BookingService, is_active_paid_member, is_coupon_applicable_to_venue,
+    )
 
     venue_id = data.get("venue_id")
     coach_id = data.get("coach_id")
@@ -1210,6 +1212,8 @@ def create_reservation(
         template = db.query(CouponTemplate).filter(CouponTemplate.id == coupon.template_id).first()
         if not template:
             raise HTTPException(status_code=400, detail="优惠券模板不存在")
+        if template.non_member_only and is_active_paid_member(current_member):
+            raise HTTPException(status_code=400, detail="该券仅限非会员好友使用")
         if template.applicable_type not in ('venue', 'all'):
             raise HTTPException(status_code=400, detail="该优惠券不适用于场馆预约")
         if not is_coupon_applicable_to_venue(template, venue_id):
@@ -2936,6 +2940,29 @@ def claim_coupon_gift(
         return ResponseModel(code=404, message="礼品券不存在")
     if gift_code.status == "disabled":
         return ResponseModel(code=400, message="该礼品券已作废")
+    if gift_code.status not in ("unused", "used"):
+        return ResponseModel(code=400, message="该礼品券不可领取")
+
+    # 同一模板的发放计数也加行锁，避免不同礼品码并发兑换时计数丢失。
+    template = db.query(CouponTemplate).filter(
+        CouponTemplate.id == gift_code.template_id,
+        CouponTemplate.is_deleted == False
+    ).populate_existing().with_for_update().first()
+    if not template:
+        return ResponseModel(code=404, message="礼品券不存在")
+
+    if template.non_member_only:
+        from app.services.booking_service import is_active_paid_member
+
+        if is_active_paid_member(current_member):
+            return ResponseModel(code=400, message="该券仅限非会员好友领取")
+        existing_coupon = db.query(MemberCoupon).filter(
+            MemberCoupon.member_id == current_member.id,
+            MemberCoupon.template_id == template.id,
+        ).first()
+        if existing_coupon:
+            return ResponseModel(code=400, message="你已领取过该券，不可重复领取")
+
     if gift_code.status == "used":
         if gift_code.member_id != current_member.id:
             return ResponseModel(code=400, message="该礼品券已被领取")
@@ -2947,16 +2974,6 @@ def claim_coupon_gift(
             "end_time": coupon.end_time.strftime("%Y-%m-%d %H:%M:%S") if coupon and coupon.end_time else None,
             "already_claimed": True,
         })
-    if gift_code.status != "unused":
-        return ResponseModel(code=400, message="该礼品券不可领取")
-
-    # 同一模板的发放计数也加行锁，避免不同礼品码并发兑换时计数丢失。
-    template = db.query(CouponTemplate).filter(
-        CouponTemplate.id == gift_code.template_id,
-        CouponTemplate.is_deleted == False
-    ).populate_existing().with_for_update().first()
-    if not template:
-        return ResponseModel(code=404, message="礼品券不存在")
 
     now = datetime.now()
     if template.valid_days:
@@ -3381,6 +3398,13 @@ def _process_member_card_payment(order: MemberCardOrder, transaction_id: str, db
     card = db.query(MemberCard).filter(MemberCard.id == order.card_id).first()
     if card:
         card.sales_count = (card.sales_count or 0) + 1
+
+    try:
+        from app.services.referral_gift_service import issue_for_card_order
+
+        issue_for_card_order(db, order)
+    except Exception:
+        logger.exception("年卡裂变发码失败，订单号：%s", order.order_no)
 
     db.commit()
 

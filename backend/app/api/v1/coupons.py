@@ -119,6 +119,7 @@ def get_templates(
             "per_limit": item.per_limit,
             "is_active": item.is_active,
             "claim_enabled": item.claim_enabled,
+            "non_member_only": item.non_member_only,
             "experience_days": item.experience_days,
             "experience_level_id": item.experience_level_id,
             "experience_level_name": experience_level_name,
@@ -174,6 +175,7 @@ def get_template(
         "per_limit": template.per_limit,
         "is_active": template.is_active,
         "claim_enabled": template.claim_enabled,
+        "non_member_only": template.non_member_only,
         "description": template.description,
         "experience_days": template.experience_days,
         "experience_level_id": template.experience_level_id,
@@ -306,6 +308,7 @@ def create_template(
         per_limit=data.get("per_limit", 1),
         is_active=data.get("is_active", True),
         claim_enabled=data.get("claim_enabled", False),
+        non_member_only=data.get("non_member_only", False),
         description=data.get("description"),
         experience_days=data.get("experience_days"),
         experience_level_id=data.get("experience_level_id")

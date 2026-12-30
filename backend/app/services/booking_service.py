@@ -28,6 +28,18 @@ def is_coupon_applicable_to_venue(template: CouponTemplate, venue_id: int) -> bo
     return venue_id in applicable_ids
 
 
+def is_active_paid_member(member: Member) -> bool:
+    """是否为当前可订场的有效付费会员。"""
+    level = getattr(member, 'level', None)
+    return bool(
+        level
+        and getattr(level, 'can_book_venue', False)
+        and member.subscription_status == 'active'
+        and member.member_expire_time
+        and member.member_expire_time > datetime.now()
+    )
+
+
 class BookingService:
     """预约业务服务 - 三级会员制 S/SS/SSS"""
 
@@ -310,7 +322,8 @@ class BookingService:
             MemberCoupon.start_time <= now,
             MemberCoupon.end_time >= now,
             MemberCoupon.type != 'experience',
-            CouponTemplate.applicable_type.in_([applicable_type, 'all'])
+            CouponTemplate.applicable_type.in_([applicable_type, 'all']),
+            CouponTemplate.non_member_only == False
         ).all()
 
         return [

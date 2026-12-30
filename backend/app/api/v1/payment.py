@@ -16,6 +16,7 @@ from app.models import Reservation, CoachBooking, CoachCourseSession, FoodOrder
 from app.models.coupon import MemberCoupon
 from app.services import food_service
 from app.services import printer_service
+from app.services.referral_gift_service import issue_for_card_order
 from app.schemas.response import ResponseModel
 
 import logging
@@ -270,6 +271,11 @@ def _handle_member_card_notify(out_trade_no: str, transaction_id: str, trade_sta
             order.status = "paid"
             order.transaction_id = transaction_id
             order.pay_time = now
+
+            try:
+                issue_for_card_order(db, order)
+            except Exception:
+                logger.exception("年卡裂变发码失败，订单号：%s", order.order_no)
 
             # 使用悲观锁获取会员，防止并发问题
             member = db.query(Member).filter(Member.id == order.member_id).with_for_update().first()

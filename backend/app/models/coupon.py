@@ -41,6 +41,9 @@ class CouponTemplate(Base, TimestampMixin, SoftDeleteMixin):
     # 生产部署需手动执行：
     # ALTER TABLE coupon_template ADD COLUMN claim_enabled TINYINT(1) NOT NULL DEFAULT 0;
     claim_enabled = Column(Boolean, default=False, comment="是否开放会员自助领取")
+    # 生产部署需手动执行：
+    # ALTER TABLE coupon_template ADD COLUMN non_member_only TINYINT(1) NOT NULL DEFAULT 0;
+    non_member_only = Column(Boolean, default=False, comment="仅限非会员领取使用")
     description = Column(Text, comment="使用说明")
 
 
