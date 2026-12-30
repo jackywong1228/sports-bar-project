@@ -206,7 +206,7 @@ Page({
       case 'about':
         wx.showModal({
           title: '关于我们',
-          content: '运动社交 v1.0.0\n专业的体育场馆服务平台',
+          content: '3S BALLHUB v1.0.0\n专业的体育场馆服务平台',
           showCancel: false
         })
         break

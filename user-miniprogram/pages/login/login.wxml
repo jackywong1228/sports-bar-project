@@ -8,7 +8,7 @@
   <view wx:if="{{!needCompleteProfile}}">
     <view class="logo-section">
       <image class="logo" src="/assets/logo.png" mode="aspectFit"></image>
-      <text class="title">运动社交</text>
+      <text class="title">3S BALLHUB</text>
       <text class="subtitle">专业的体育场馆服务平台</text>
     </view>
 
