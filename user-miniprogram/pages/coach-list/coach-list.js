@@ -54,7 +54,10 @@ Page({
       }
 
       const res = await app.request({ url })
-      const coaches = res.data || []
+      const coaches = (res.data || []).map(c => ({
+        ...c,
+        avatar: app.resolveImageUrl(c.avatar)
+      }))
 
       this.setData({
         coaches: this.data.page === 1 ? coaches : [...this.data.coaches, ...coaches],

@@ -52,8 +52,10 @@ Page({
         app.request({ url: '/member/venues?limit=100' })
       ])
 
+      const coach = coachRes.data || {}
+      coach.avatar = app.resolveImageUrl(coach.avatar)
       this.setData({
-        coach: coachRes.data || {},
+        coach,
         venues: venuesRes.data || [],
         selectedVenue: venuesRes.data?.[0]?.id || null,
         loading: false

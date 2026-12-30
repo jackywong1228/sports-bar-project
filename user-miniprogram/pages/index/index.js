@@ -280,7 +280,10 @@ Page({
   async loadHotCoaches() {
     try {
       const res = await app.request({ url: '/member/coaches?limit=4' })
-      return res.data || []
+      return (res.data || []).map(c => ({
+        ...c,
+        avatar: app.resolveImageUrl(c.avatar)
+      }))
     } catch (err) {
       return []
     }

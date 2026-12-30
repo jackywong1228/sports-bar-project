@@ -18,8 +18,12 @@ Page({
       const res = await app.request({
         url: `/member/coaches/${this.data.coachId}`
       })
+      const coach = res.data || {}
+      // 相对路径的头像/相册图补齐完整 URL，否则小程序不渲染
+      coach.avatar = app.resolveImageUrl(coach.avatar)
+      coach.photos = (coach.photos || []).map(u => app.resolveImageUrl(u))
       this.setData({
-        coach: res.data || {},
+        coach,
         loading: false
       })
     } catch (err) {
