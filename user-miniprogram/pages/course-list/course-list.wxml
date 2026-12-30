@@ -1,70 +1,40 @@
 <view class="page">
-  <!-- 分类 Tab -->
-  <view class="tabs">
-    <view
-      wx:for="{{tabs}}"
-      wx:key="key"
-      class="tab-item {{activeTab === item.key ? 'tab-active' : ''}}"
-      data-key="{{item.key}}"
-      bindtap="onTabChange"
-    >
-      {{item.label}}
-    </view>
+  <!-- 顶部说明：仅展示教练，约课请走客服 -->
+  <view class="header-tip">
+    <view class="header-title">教练团队</view>
+    <view class="header-sub">课程预约请联系客服，我们将为你安排合适的教练与时间</view>
+    <button class="service-btn" bindtap="contactService">联系客服预约</button>
   </view>
 
-  <!-- 课程卡片列表 -->
-  <view class="course-list">
+  <!-- 教练卡片列表 -->
+  <view class="coach-list">
     <view
-      wx:for="{{courses}}"
+      wx:for="{{coaches}}"
       wx:key="id"
-      class="course-card"
+      class="coach-card"
       data-id="{{item.id}}"
       bindtap="goDetail"
     >
-      <image
-        wx:if="{{item.cover_image}}"
-        class="course-cover"
-        src="{{item.cover_image}}"
-        mode="aspectFill"
-      />
-      <view wx:else class="course-cover course-cover-placeholder">
-        <text>{{item.category_text}}</text>
-      </view>
-
-      <view class="course-body">
-        <view class="course-title">{{item.title}}</view>
-        <view class="course-subtitle" wx:if="{{item.subtitle}}">{{item.subtitle}}</view>
-
-        <view class="coach-row">
-          <image
-            wx:if="{{item.coach_avatar}}"
-            class="coach-avatar"
-            src="{{item.coach_avatar}}"
-            mode="aspectFill"
-          />
-          <view wx:else class="coach-avatar coach-avatar-placeholder">{{item.coach_initial}}</view>
-          <text class="coach-name">{{item.coach_name}}</text>
-          <text class="coach-level" wx:if="{{item.coach_level}}">★{{item.coach_level}}</text>
+      <image class="coach-avatar" src="{{item.avatar || '/assets/images/avatar-default.png'}}" mode="aspectFill" />
+      <view class="coach-body">
+        <view class="coach-name-row">
+          <text class="coach-name">{{item.name}}</text>
+          <text class="coach-level" wx:if="{{item.level}}">★{{item.level}}</text>
         </view>
-
-        <view class="course-footer">
-          <view class="time-info">
-            <text class="time-icon">🕐</text>
-            <text class="time-text">{{item.nearest_time_text}}</text>
-            <text class="session-count" wx:if="{{item.upcoming_session_count > 0}}">· {{item.upcoming_session_count}} 节可约</text>
-          </view>
-          <view class="price">{{item.price}}<text class="price-unit">金币</text></view>
+        <view class="coach-skills" wx:if="{{item.skills && item.skills.length > 0}}">
+          <text class="skill-tag" wx:for="{{item.skills}}" wx:for-item="skill" wx:key="*this">{{skill}}</text>
         </view>
+        <view class="coach-intro" wx:if="{{item.introduction}}">{{item.introduction}}</view>
+        <view class="coach-more">查看教练介绍 ›</view>
       </view>
     </view>
 
     <!-- 空态 -->
-    <view wx:if="{{loaded && courses.length === 0}}" class="empty-box">
-      <view class="empty-text">该分类暂无课程</view>
-      <view class="empty-sub">看看其他分类吧</view>
+    <view wx:if="{{loaded && coaches.length === 0}}" class="empty-box">
+      <view class="empty-text">教练信息整理中，敬请期待</view>
     </view>
 
     <!-- 加载态 -->
-    <view wx:if="{{loading && courses.length === 0}}" class="loading-box">加载中...</view>
+    <view wx:if="{{loading && coaches.length === 0}}" class="loading-box">加载中...</view>
   </view>
 </view>

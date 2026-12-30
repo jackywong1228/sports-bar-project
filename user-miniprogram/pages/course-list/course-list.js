@@ -1,80 +1,35 @@
 const app = getApp()
-const api = require('../../utils/api')
 
-// 分类 Tab（对应后端 category 四选一）
-const TABS = [
-  { key: 'group', label: '团课' },
-  { key: 'golf', label: '高尔夫' },
-  { key: 'squash', label: '壁球' },
-  { key: 'pickleball', label: '匹克球' },
-]
-
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
-// 「2026-01-24 10:00」→「周六 10:00」（今天/明天特殊处理）
-function formatSessionTime(timeStr) {
-  if (!timeStr) return ''
-  const dt = new Date(timeStr.replace(/-/g, '/'))
-  if (isNaN(dt.getTime())) return timeStr
-  const now = new Date()
-  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const targetStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime()
-  const diffDays = Math.round((targetStart - dayStart) / 86400000)
-  const hh = String(dt.getHours()).padStart(2, '0')
-  const mm = String(dt.getMinutes()).padStart(2, '0')
-  let dayLabel
-  if (diffDays === 0) dayLabel = '今天'
-  else if (diffDays === 1) dayLabel = '明天'
-  else dayLabel = WEEKDAYS[dt.getDay()]
-  return `${dayLabel} ${hh}:${mm}`
-}
-
+// 教练团队展示页（原私教课程预约页）
+// 业务调整：小程序不再提供教练课在线预约，仅展示教练介绍，约课通过客服微信完成
 Page({
   data: {
-    tabs: TABS,
-    activeTab: 'group',
-    courses: [],
+    coaches: [],
     loading: false,
     loaded: false,
   },
 
-  onLoad(options) {
-    // 支持从分享/入口带分类参数进入
-    if (options && options.category && TABS.some(t => t.key === options.category)) {
-      this.setData({ activeTab: options.category })
-    }
-    this.loadCourses()
+  onLoad() {
+    this.loadCoaches()
   },
 
   onPullDownRefresh() {
-    this.loadCourses().finally(() => wx.stopPullDownRefresh())
+    this.loadCoaches().finally(() => wx.stopPullDownRefresh())
   },
 
-  onTabChange(e) {
-    const key = e.currentTarget.dataset.key
-    if (key === this.data.activeTab) return
-    this.setData({ activeTab: key, courses: [], loaded: false })
-    this.loadCourses()
-  },
-
-  async loadCourses() {
+  async loadCoaches() {
     if (this.data.loading) return
     this.setData({ loading: true })
     try {
-      const res = await api.getCourseList({ category: this.data.activeTab })
-      const list = (res.data || []).map(item => ({
-        ...item,
-        cover_image: app.resolveImageUrl(item.cover_image),
-        coach_avatar: app.resolveImageUrl(item.coach_avatar),
-        nearest_time_text: item.nearest_session_time
-          ? formatSessionTime(item.nearest_session_time)
-          : '近期开课',
-        coach_initial: (item.coach_name || '教').charAt(0),
+      const res = await app.request({ url: '/member/coaches?limit=50' })
+      const coaches = (res.data || []).map(c => ({
+        ...c,
+        avatar: app.resolveImageUrl(c.avatar),
       }))
-      this.setData({ courses: list, loaded: true })
+      this.setData({ coaches, loaded: true })
     } catch (err) {
-      console.error('加载课程列表失败:', err)
-      this.setData({ courses: [], loaded: true })
+      console.error('加载教练列表失败:', err)
+      this.setData({ coaches: [], loaded: true })
     } finally {
       this.setData({ loading: false })
     }
@@ -82,6 +37,17 @@ Page({
 
   goDetail(e) {
     const id = e.currentTarget.dataset.id
-    wx.navigateTo({ url: `/pages/course-detail/course-detail?id=${id}` })
+    wx.navigateTo({ url: `/pages/coach-detail/coach-detail?id=${id}` })
+  },
+
+  // 联系客服预约课程（与「我的-联系客服」同一企业微信客服）
+  contactService() {
+    wx.openCustomerServiceChat({
+      extInfo: { url: 'https://work.weixin.qq.com/kfid/kfc3f52c3f15337a8a7' },
+      corpId: 'wwafc76013f12d9ba1',
+      fail: () => {
+        wx.showToast({ title: '客服打开失败，请稍后重试', icon: 'none' })
+      }
+    })
   },
 })

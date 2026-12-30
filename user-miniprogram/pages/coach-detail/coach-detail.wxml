@@ -72,16 +72,15 @@
     </view>
   </view>
 
-  <!-- 底部操作栏 -->
+  <!-- 底部操作栏（仅展示，约课走客服） -->
   <view class="bottom-bar">
     <view class="bar-price">
-      <text class="price-label">课程价格</text>
+      <text class="price-label">课程预约</text>
       <view class="price-row">
-        <text class="price-value">{{coach.price || 0}}</text>
-        <text class="price-unit">金币/小时</text>
+        <text class="price-unit">请联系客服安排课程与时间</text>
       </view>
     </view>
-    <button class="btn-book" bindtap="goToBooking">立即预约</button>
+    <button class="btn-book" bindtap="contactService">联系客服</button>
   </view>
 
   <!-- 底部占位 -->

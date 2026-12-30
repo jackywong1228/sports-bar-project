@@ -42,11 +42,14 @@ Page({
     })
   },
 
-  // 立即预约
-  goToBooking() {
-    if (!app.checkLogin()) return
-    wx.navigateTo({
-      url: `/pages/coach-booking/coach-booking?id=${this.data.coachId}`
+  // 联系客服预约课程（小程序不再提供教练课在线预约）
+  contactService() {
+    wx.openCustomerServiceChat({
+      extInfo: { url: 'https://work.weixin.qq.com/kfid/kfc3f52c3f15337a8a7' },
+      corpId: 'wwafc76013f12d9ba1',
+      fail: () => {
+        wx.showToast({ title: '客服打开失败，请稍后重试', icon: 'none' })
+      }
     })
   },
 
