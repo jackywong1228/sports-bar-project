@@ -198,8 +198,8 @@ def test_s_member_coupon_booking_must_select_campaign_coupon(db, campaign_data):
             {
                 "venue_id": campaign_data["venue"].id,
                 "reservation_date": date.today().isoformat(),
-                "start_time": "10:00",
-                "end_time": "11:00",
+                "start_time": "14:00",
+                "end_time": "15:00",
                 "duration": 60,
             },
             current_member=member, db=db,
@@ -238,8 +238,8 @@ def test_reservation_rejects_coupon_outside_venue_whitelist(db, campaign_data):
             {
                 "venue_id": campaign_data["golf"].id,
                 "reservation_date": date.today().isoformat(),
-                "start_time": "10:00",
-                "end_time": "11:00",
+                "start_time": "14:00",
+                "end_time": "15:00",
                 "duration": 60,
                 "coupon_id": coupon.id,
             },

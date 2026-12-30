@@ -7,9 +7,10 @@ from sqlalchemy import and_, func
 from app.models import Member, MemberLevel, Reservation, MemberCoupon, CouponTemplate, Venue
 
 
-# 场馆营业时间（半开区间 [start, end)）
-# 8 表示 08:00 开始营业，22 表示 22:00 闭店（即 21:00-22:00 是最后一个可约时段）
-BUSINESS_HOUR_START = 8
+# 场馆线上预约时段（半开区间 [start, end)）
+# 13 表示 13:00 起可线上预约，22 表示 22:00 闭店（即 21:00-22:00 是最后一个可约时段）
+# 上午 8:30-12:00 为现场畅打时段，按人头现场售票，不开放线上预约
+BUSINESS_HOUR_START = 13
 BUSINESS_HOUR_END = 22
 
 
@@ -67,8 +68,8 @@ class BookingService:
         """
         if start_hour < BUSINESS_HOUR_START or end_hour > BUSINESS_HOUR_END:
             return (
-                f"营业时间为 {BUSINESS_HOUR_START:02d}:00-{BUSINESS_HOUR_END:02d}:00，"
-                "非营业时段无法预约"
+                f"线上预约时段为 {BUSINESS_HOUR_START:02d}:00-{BUSINESS_HOUR_END:02d}:00；"
+                "上午 8:30-12:00 为现场畅打时段，请现场购票入场"
             )
         return None
 

@@ -265,12 +265,13 @@ class TestSssFreeLimit:
 
 
 class TestBusinessHours:
-    """营业时间校验测试（08:00-22:00，半开区间）"""
+    """线上预约时段校验测试（13:00-22:00，半开区间）"""
 
     def test_is_business_hour(self):
         from app.services.booking_service import BookingService
 
-        assert BookingService.is_business_hour(8) is True    # 08:00 开门
+        assert BookingService.is_business_hour(13) is True   # 13:00 起可约
+        assert BookingService.is_business_hour(8) is False   # 上午畅打时段不可线上约
         assert BookingService.is_business_hour(21) is True   # 21:00-22:00 最后时段
         assert BookingService.is_business_hour(22) is False  # 22:00 闭店
         assert BookingService.is_business_hour(7) is False   # 未开门
@@ -279,19 +280,19 @@ class TestBusinessHours:
     def test_valid_range_returns_none(self):
         from app.services.booking_service import BookingService
 
-        assert BookingService.check_business_hours_range(10, 12) is None
-        assert BookingService.check_business_hours_range(8, 22) is None
+        assert BookingService.check_business_hours_range(14, 16) is None
+        assert BookingService.check_business_hours_range(13, 22) is None
 
     def test_start_before_opening_rejected(self):
         from app.services.booking_service import BookingService
 
         reason = BookingService.check_business_hours_range(7, 10)
         assert reason is not None
-        assert '营业时间' in reason
+        assert '线上预约时段' in reason
 
     def test_end_after_closing_rejected(self):
         from app.services.booking_service import BookingService
 
         reason = BookingService.check_business_hours_range(20, 23)
         assert reason is not None
-        assert '营业时间' in reason
+        assert '线上预约时段' in reason

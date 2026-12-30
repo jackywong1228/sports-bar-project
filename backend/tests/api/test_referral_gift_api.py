@@ -226,8 +226,8 @@ def test_paid_member_cannot_see_or_use_non_member_only_coupon(db, referral_data)
             {
                 "venue_id": venue.id,
                 "reservation_date": date.today().isoformat(),
-                "start_time": "10:00",
-                "end_time": "11:00",
+                "start_time": "14:00",
+                "end_time": "15:00",
                 "duration": 60,
                 "coupon_id": coupon.id,
             },
