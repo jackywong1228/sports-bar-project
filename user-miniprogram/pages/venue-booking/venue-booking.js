@@ -298,10 +298,8 @@ Page({
     const today = new Date()
     const level = app.globalData.memberLevel || 'S'
 
-    // SS仅当天, SSS提前3天, 默认7天
-    let maxDays = 7
-    if (level === 'SS') maxDays = 1
-    else if (level === 'SSS') maxDays = 4  // 今天 + 3天
+    // 统一可提前5天（今天 + 未来5天，共6天）；持券用户以权限接口 booking_range 为准
+    let maxDays = 6
 
     for (let i = 0; i < maxDays; i++) {
       const date = new Date(today)

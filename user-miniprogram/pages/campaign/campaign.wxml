@@ -56,7 +56,7 @@
     <view class="section-title">使用规则</view>
     <view class="rule-item">
       <text class="rule-index">01</text>
-      <text class="rule-text">仅限预约当天场馆，下单时需使用本免单券。</text>
+      <text class="rule-text">可预约今天起5天内的场馆，下单时需使用本免单券。</text>
     </view>
     <view class="rule-item">
       <text class="rule-index">02</text>

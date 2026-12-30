@@ -143,7 +143,7 @@ def test_claim_requires_phone_then_succeeds_and_is_idempotent(db, campaign_data)
     assert campaign.data["remaining"] == 9
 
 
-def test_s_member_with_hour_free_coupon_can_book_today_only(db, campaign_data):
+def test_s_member_with_hour_free_coupon_can_book_within_5_days(db, campaign_data):
     member = campaign_data["member"]
     template = campaign_data["template"]
     venue = campaign_data["venue"]
@@ -170,14 +170,19 @@ def test_s_member_with_hour_free_coupon_can_book_today_only(db, campaign_data):
     ]
     assert allowed["booking_range"] == {
         "min_date": date.today().isoformat(),
-        "max_date": date.today().isoformat(),
+        "max_date": (date.today() + timedelta(days=5)).isoformat(),
     }
 
-    tomorrow = service.check_booking_permission(
-        member, venue.id, date.today() + timedelta(days=1),
+    in_5_days = service.check_booking_permission(
+        member, venue.id, date.today() + timedelta(days=5),
     )
-    assert tomorrow["can_book"] is False
-    assert "仅可预约当天" in tomorrow["reason"]
+    assert in_5_days["can_book"] is True
+
+    beyond = service.check_booking_permission(
+        member, venue.id, date.today() + timedelta(days=6),
+    )
+    assert beyond["can_book"] is False
+    assert "最多可提前5天" in beyond["reason"]
 
     other_venue = service.check_booking_permission(member, golf.id, date.today())
     assert other_venue["can_book"] is False

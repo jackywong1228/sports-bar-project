@@ -13,6 +13,9 @@ from app.models import Member, MemberLevel, Reservation, MemberCoupon, CouponTem
 BUSINESS_HOUR_START = 13
 BUSINESS_HOUR_END = 22
 
+# 所有可预约用户（SS/SSS/持券非会员）统一可提前 5 天预约（今天 + 未来 5 天）
+BOOKING_RANGE_DAYS = 5
+
 
 def is_coupon_applicable_to_venue(template: CouponTemplate, venue_id: int) -> bool:
     """校验场馆白名单；白名单为空表示不限制，非空则必须精确匹配。"""
@@ -127,45 +130,17 @@ class BookingService:
 
         level_code = level.level_code
 
-        if level_code == 'SS':
-            # SS级只能预约当天
-            if booking_date != today:
-                return {
-                    "can_book": False,
-                    "reason": "SS级会员仅可预约当天场馆",
-                    "booking_range": {
-                        "min_date": today.isoformat(),
-                        "max_date": today.isoformat()
-                    }
+        # 所有可预约用户统一可提前 5 天（今天 + 未来 5 天）
+        max_date = today + timedelta(days=BOOKING_RANGE_DAYS)
+        if booking_date > max_date:
+            return {
+                "can_book": False,
+                "reason": f"最多可提前{BOOKING_RANGE_DAYS}天预约",
+                "booking_range": {
+                    "min_date": today.isoformat(),
+                    "max_date": max_date.isoformat()
                 }
-            max_date = today
-
-        elif level_code == 'SSS':
-            # SSS级可提前3天（booking_range_days 配置）
-            booking_range_days = level.booking_range_days if level.booking_range_days else 3
-            max_date = today + timedelta(days=booking_range_days)
-            if booking_date > max_date:
-                return {
-                    "can_book": False,
-                    "reason": f"SSS级会员最多可提前{booking_range_days}天预约",
-                    "booking_range": {
-                        "min_date": today.isoformat(),
-                        "max_date": max_date.isoformat()
-                    }
-                }
-        else:
-            # 其他有 can_book_venue 权限的等级，使用 booking_range_days
-            booking_range_days = level.booking_range_days if level.booking_range_days else 0
-            max_date = today + timedelta(days=booking_range_days)
-            if booking_date > max_date:
-                return {
-                    "can_book": False,
-                    "reason": f"最多可提前{booking_range_days}天预约",
-                    "booking_range": {
-                        "min_date": today.isoformat(),
-                        "max_date": max_date.isoformat()
-                    }
-                }
+            }
 
         # 4. SSS级检查每日免费小时上限
         daily_free_hours = getattr(level, 'daily_free_hours', 0) or 0
@@ -246,12 +221,13 @@ class BookingService:
             for coupon, template in rows
         ]
         today = date.today()
-        can_book_today = booking_date == today
+        max_date = today + timedelta(days=BOOKING_RANGE_DAYS)
+        in_range = today <= booking_date <= max_date
         result = {
-            "can_book": can_book_today,
+            "can_book": in_range,
             "booking_range": {
                 "min_date": today.isoformat(),
-                "max_date": today.isoformat()
+                "max_date": max_date.isoformat()
             },
             "available_coupons": available_coupons,
             "level_code": "S",
@@ -259,10 +235,10 @@ class BookingService:
             "coupon_template_ids": list(dict.fromkeys(
                 coupon.template_id for coupon, _ in rows
             )),
-            "reason": "持场地免单券仅可预约当天场馆"
+            "reason": f"持场地免单券可预约今天起{BOOKING_RANGE_DAYS}天内的场馆"
         }
-        if not can_book_today:
-            result["reason"] = "S级会员凭券仅可预约当天场馆"
+        if not in_range:
+            result["reason"] = f"持场地免单券最多可提前{BOOKING_RANGE_DAYS}天预约"
         return result
 
     def check_sss_free_limit(self, member_id: int, booking_date: date, duration_minutes: int, daily_free_hours: int) -> Dict:

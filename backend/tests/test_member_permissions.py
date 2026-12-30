@@ -140,16 +140,15 @@ class TestBookingPermission:
         assert result['level_code'] == 'SS'
         today = date.today().isoformat()
         assert result['booking_range']['min_date'] == today
-        assert result['booking_range']['max_date'] == today
+        assert result['booking_range']['max_date'] == (date.today() + timedelta(days=5)).isoformat()
 
-    def test_ss_member_cannot_book_tomorrow(self):
-        """SS级不可预约明天"""
+    def test_ss_member_can_book_tomorrow(self):
+        """SS级可预约明天（统一提前5天）"""
         member = make_active_member(make_ss_level())
         tomorrow = date.today() + timedelta(days=1)
         result = self.service.check_booking_permission(member, venue_id=1, booking_date=tomorrow)
 
-        assert result['can_book'] is False
-        assert '仅可预约当天' in result['reason']
+        assert result['can_book'] is True
 
     # ---------- SSS级：提前3天 ----------
 
@@ -162,22 +161,22 @@ class TestBookingPermission:
         assert result['level_code'] == 'SSS'
 
     def test_sss_member_can_book_within_range(self):
-        """SSS级可预约提前3天范围内的日期（边界：恰好第3天）"""
+        """SSS级可预约提前5天范围内的日期（边界：恰好第5天）"""
         member = make_active_member(make_sss_level())
-        target = date.today() + timedelta(days=3)
+        target = date.today() + timedelta(days=5)
         result = self.service.check_booking_permission(member, venue_id=1, booking_date=target)
 
         assert result['can_book'] is True
         assert result['booking_range']['max_date'] == target.isoformat()
 
     def test_sss_member_cannot_book_beyond_range(self):
-        """SSS级不可预约超出3天范围的日期（边界：第4天）"""
+        """SSS级不可预约超出5天范围的日期（边界：第6天）"""
         member = make_active_member(make_sss_level())
-        target = date.today() + timedelta(days=4)
+        target = date.today() + timedelta(days=6)
         result = self.service.check_booking_permission(member, venue_id=1, booking_date=target)
 
         assert result['can_book'] is False
-        assert '提前3天' in result['reason']
+        assert '提前5天' in result['reason']
 
     # ---------- SSS免费时长信息 ----------
 
