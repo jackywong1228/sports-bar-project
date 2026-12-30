@@ -48,8 +48,8 @@
     </view>
   </view>
 
-  <!-- 会员卡片 -->
-  <view class="member-card-wrapper" wx:if="{{isLoggedIn}}">
+  <!-- 会员卡片（业务调整：会员卡展示及会员中心入口整体隐藏） -->
+  <view class="member-card-wrapper" wx:if="{{false}}">
     <member-card
       level="{{memberLevel}}"
       member-info="{{memberInfo}}"

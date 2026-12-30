@@ -281,13 +281,8 @@ Page({
     wx.showModal({
       title: '预约提示',
       content: content,
-      confirmText: '查看会员',
-      cancelText: '知道了',
-      success: (res) => {
-        if (res.confirm) {
-          wx.navigateTo({ url: '/pages/member/member' })
-        }
-      }
+      showCancel: false,
+      confirmText: '知道了'
     })
   },
 
